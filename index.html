@@ -602,7 +602,12 @@ async function joinDealer(){
   }catch(e){$('lobbyErr').textContent=e.message;}
 }
 function leaveAll(){
-  if(ST.view&&ST.view.phase!=='idle'&&!confirm('ゲーム進行中です。この画面を閉じますか？'))return;
+  /* 押しまちがい防止：ハンドの合間でも必ず確かめる。テーブル画面（卓を作った端末）を閉じると誰もハンドを進められなくなるため。
+     閉じる前の卓の情報は控えておき、最初の画面の「前の卓に戻る」で同じ席・同じテーブル画面に戻れるようにする */
+  if(ST.role==='dealer'){if(ST.view&&ST.view.phase!=='idle'&&!confirm('ゲーム進行中です。この画面を閉じますか？'))return;}
+  else if(!confirm(ST.isHost?'テーブル画面を閉じますか？\n（この画面を閉じると、ハンドを進められなくなります。押しまちがいなら「キャンセル」）'
+    :'この卓から退出しますか？\n（押しまちがいなら「キャンセル」。退出しても、最初の画面の「前の卓に戻る」で同じ席に戻れます）'))return;
+  try{var cur=localStorage.getItem(LSK);if(cur&&ST.role!=='dealer')localStorage.setItem(LSK+'_last',cur);}catch(e){}
   localStorage.removeItem(LSK);try{localStorage.removeItem('pokerchips_log_'+ST.code);}catch(e){}
   location.href=location.pathname;
 }
@@ -624,19 +629,42 @@ var timer=null,fail=0,pollSeq=0;
 async function poll(){
   if(timer)clearTimeout(timer);
   if(!ST.code)return;
+  /* 画面が見えていない間は問い合わせない（戻ったら wakeUp がすぐ再開する）。サーバーの1日の回数の上限をむだに使わないため */
+  if(document.visibilityState==='hidden'){timer=null;return;}
   var my=++pollSeq;   /* 古い問い合わせの返事が遅れて来ても、二重に回り始めないようにする */
   try{
     var j=await api('/api/room/'+ST.code+'/state','GET',null,'?playerId='+ST.pid);
     if(my!==pollSeq)return;
     fail=0;$('conn').className='';$('conn2').style.background='#3ddc84';$('conn3').style.background='#3ddc84';
+    /* 卓がもう無い（時間切れなど）ときは、3回続いたら問い合わせをやめて最初の画面へ。消えた卓に問い合わせ続けない */
+    if(!j.view){
+      if(++poll.gone>=3){try{localStorage.removeItem(LSK);}catch(e){}ST.code='';ST.view=null;show('lobby');
+        $('lobbyErr').textContent='この卓はもうありません（時間がたって消えたか、作り直されました）';return;}
+      timer=setTimeout(poll,2000);return;
+    }
+    poll.gone=0;
     ST.room=j.room;ST.view=j.view;ST.bRecv=Date.now();ST.you=j.you;ST.isHost=j.isHost;
     render();
   }catch(e){
     if(my!==pollSeq)return;
     fail++;if(fail>1){$('conn').className='bad';$('conn2').style.background='#f2554b';$('conn3').style.background='#f2554b';}
   }
-  timer=setTimeout(poll,1200);
+  timer=setTimeout(poll,pollMs());
 }
+poll.gone=0;
+/* 問い合わせの間隔。急がない場面ではゆっくりにして、サーバーの無料枠（全ゲーム合わせて1日10万回）を使い切らないようにする。
+   自分の操作のあとは send() がすぐ問い合わせるので、間隔が長くても自分の画面はすぐ変わる */
+function pollMs(){
+  var V=ST.view;if(!V)return 1200;
+  if(ST.role==='dealer')return V.phase==='hand'?1500:3000;
+  if(ST.isHost)return V.phase==='hand'?1200:2500;
+  var me=V.players[ST.you];
+  if(V.phase!=='hand'||!me||!me.inHand||me.folded||me.allin)return 4000;   /* ハンドの合間・降りた後・オールイン後 */
+  if(V.turn===ST.you)return 4000;                                          /* 自分の番（自分が動くまで何も変わらない） */
+  return 1500;                                                             /* 番が回ってくるのを待っている間 */
+}
+/* 中身が同じなら書きかえない。1〜2秒ごとにボタンを作り直すと、ちょうどその瞬間のタップが空振りするため */
+function setH(el,h,key){if(key==null)key=h;if(el.__h===key)return;el.__h=key;el.innerHTML=h;}
 /* 他のアプリから戻った・画面がついた・電波が戻ったときは、待たずにすぐ最新にする */
 function wakeUp(){
   if(document.visibilityState==='hidden')return;
@@ -762,7 +790,7 @@ function renderBlindBar(V){
       +'<button onclick="if(confirm(\'ブラインド自動アップを終わりますか？（いまの額のまま固定）\'))send({type:\'blind\',op:\'stop\'})">⏹ 終了</button>';
     if(bi.bb!==V.bb&&V.phase!=='idle')h+='<div class="pend" style="flex-basis:100%;text-align:center;">⏫ 次のハンドから SB '+yen(bi.sb)+' / BB '+yen(bi.bb)+'</div>';
   }
-  $('tBlindBar').innerHTML=h;
+  setH($('tBlindBar'),h,h.replace(/<span class="bTimer">[^<]*<\/span>/,''));   /* 残り時間の文字は1秒ごとの書きかえに任せる */
 }
 function openBlind(){
   var h='';[5,10,15,20,30].forEach(function(m){h+='<button data-m="'+m+'" onclick="bSetMin('+m+')">'+m+'分</button>';});
@@ -948,8 +976,8 @@ function renderTable(V){
     if(p.bet>0)bets+='<div class="betChip" style="'+pos(.56)+'"><img class="chip20" src="assets/chip_red.png" alt="" onerror="this.style.display=\'none\'">'+yen(p.bet)+'</div>';
     seatPos[i]=pos;
     var badges='';
-    if(p.allin)badges+='<span class="badge off">ALL IN</span>';
-    if(p.folded)badges+='<span class="badge">フォールド</span>';
+    if(p.allin&&V.phase!=='idle')badges+='<span class="badge off">ALL IN</span>';
+    if(p.folded&&V.phase!=='idle')badges+='<span class="badge">フォールド</span>';
     if(!connectedOf(i))badges+='<span class="badge off">📶切断</span>';
     var ops='';
     var mv='';
@@ -966,7 +994,7 @@ function renderTable(V){
       +'<div class="bet">'+(p.bet>0?'ベット中: '+yen(p.bet):'')+'</div>'
       +'</div>';
   });
-  $('plGrid').innerHTML='<div class="dealerSpot">🎩 ディーラー</div>'+h+bets;
+  setH($('plGrid'),'<div class="dealerSpot">🎩 ディーラー</div>'+h+bets);
   placePosBtns(V,seatPos);
   flashCheck(V);
   /* 結果表示 */
@@ -977,7 +1005,7 @@ function renderTable(V){
       +V.lastResult.detail.map(function(d){return esc(d.name)+'：'+esc(d.hand);}).join('　／　')+'</div>';
     rb+='</div>';
   }
-  $('resultBox').innerHTML=rb;
+  setH($('resultBox'),rb);
   /* コントロール */
   var c='';
   if(V.phase==='idle'){
@@ -992,7 +1020,7 @@ function renderTable(V){
       +'<button class="gold" onclick="confirmAward()">この分配で確定</button>'
       +'<button onclick="openJudge()">🃏 カードで判定</button></div>';
   }
-  $('tCtrl').innerHTML=c;
+  setH($('tCtrl'),c);
   if(V.phase==='showdown')restorePotSel(V);
   mergeLog(V);
   $('logBox').innerHTML=V.log.slice(0,2).map(function(t){return '<div>'+esc(t)+'</div>';}).join('');
@@ -1026,7 +1054,8 @@ function openLog(){
 var potSel=[];
 function renderPots(V){
   var pots=V.showdown.pots;
-  if(potSel.length!==pots.length)potSel=pots.map(function(){return [];});
+  /* 対象が1人だけのポット（相手が払いきれなかった分が本人に戻るだけ）は、最初から選んでおく */
+  if(potSel.length!==pots.length)potSel=pots.map(function(p){return p.elig.length===1?[p.elig[0]]:[];});
   var h='';
   /* サイドポットがあるときの手順（2026-11-01 オフ会で迷ったため）：強い人をタップすると、その人が取れる残りのポットにも自動で入る */
   if(pots.length>1)h+='<div class="hint" style="background:rgba(0,0,0,.3);border-radius:10px;padding:8px 12px;line-height:1.7;">'
@@ -1147,9 +1176,11 @@ function calcPick(pi,s){
   calcPots();
 }
 function hostChips(seat){
-  var v=prompt(ST.view.players[seat].name+' に追加するチップ数（リバイ）',String(ST.view.initStack));
+  var v=prompt(ST.view.players[seat].name+' に追加するチップ数（リバイ）\n※まちがえて渡した分を戻すときは -500 のようにマイナスで',String(ST.view.initStack));
   if(v==null)return;
-  send({type:'addChips',seat:seat,amt:Math.floor(+v||0)});
+  /* 全角の数字・マイナス・カンマでも通るようにする */
+  v=String(v).replace(/[０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);}).replace(/[－ー−‐]/g,'-').replace(/[,，\s]/g,'');
+  send({type:'addChips',seat:seat,amt:Math.trunc(+v||0)});
 }
 /* 席の移動（ゲームが始まる前だけ）：名前の横の矢印で、となりの人と席を入れ替える。
    矢印の向き＝楕円の上でその人が動く向き（上下の席は◀▶、左右の席は▲▼）。ディーラーをまたいで回り込むことはしない */
@@ -1200,14 +1231,17 @@ function openJudge(){
 }
 function renderJudge(){
   var rows={},order=[];
+  /* 行は席ごとに分ける（同じ名前の人が2人いても1行にまとまらないように） */
+  var names={};
   slots.forEach(function(sl,i){
-    if(!rows[sl.who]){rows[sl.who]=[];order.push(sl.who);}
-    rows[sl.who].push(i);
+    var k=sl.seat==null?'board':'s'+sl.seat;
+    if(!rows[k]){rows[k]=[];order.push(k);names[k]=sl.who;}
+    rows[k].push(i);
   });
   var h='';
-  order.forEach(function(who){
-    h+='<div class="slotRow"><div class="who">'+esc(who)+'</div>';
-    rows[who].forEach(function(i){
+  order.forEach(function(k){
+    h+='<div class="slotRow"><div class="who">'+esc(names[k])+'</div>';
+    rows[k].forEach(function(i){
       var sl=slots[i];
       var cls='slot'+(i===selSlot?' sel':'')+(sl.card?' filled'+(SUIT_RED[sl.card.s]?' red':''):'');
       h+='<div class="'+cls+'" onclick="tapSlot('+i+')">'
@@ -1356,7 +1390,7 @@ function renderPhone(V){
     h+='<button class="red" onclick="if(confirm(\''+fq+'\'))send({type:\'fold\'})">🙅 フォールド</button>';
     h+='<button class="red" onclick="if(confirm(\'オールイン！本当に？\'))send({type:\'allin\'})">🔥 オールイン</button>';
   }
-  $('pBtns').innerHTML=h;
+  setH($('pBtns'),h);
 }
 /* ---------- ディーラー画面の描画 ---------- */
 function nextInHand(V,from){var n=V.players.length;for(var k=1;k<=n;k++){var i=(from+k)%n;if(V.players[i].inHand)return i;}return -1;}
@@ -1435,7 +1469,11 @@ function raiseMark(){
 }
 function sendRaise(){
   closeM('mRaise');
-  send({type:'raise',to:Math.floor(+$('raiseTo').value||0)});
+  var to=Math.floor(+$('raiseTo').value||0),me=ST.view&&ST.view.players[ST.you];
+  /* 持っているチップ全部（以上）を入れたらオールインとして送る。コール額に届かない人がレイズ画面で
+     「オールイン」を選ぶと「現在のベットより大きい額に」と断られて迷うため */
+  if(me&&to>=me.bet+me.stack){send({type:'allin'});return;}
+  send({type:'raise',to:to});
 }
 
 /* ---------- 🎯勝率（スマホ・プレイヤー用） ----------
@@ -1641,6 +1679,15 @@ function eqStart(){
   if(joinCode){$('inCode').value=joinCode;$('inCodeD').value=joinCode;}
   $('inName').value=joinCode?'':(saved.nm||'');
   if(!joinCode||joinCode===saved.code)resumeSaved();
+  else wakeUp.tried=true;   /* 別の卓のQRで開いたときは、前の卓に勝手に戻さない（pageshow で戻ってしまっていた） */
+  /* まちがえて「退出／終了」を押したとき用：直前の卓に戻るボタン */
+  var last=null;try{last=JSON.parse(localStorage.getItem(LSK+'_last')||'null');}catch(e){}
+  if(last&&last.code&&last.pid&&!saved.code){
+    var lb=document.createElement('button');lb.className='gold';lb.style.cssText='margin:10px 0;width:100%;';
+    lb.textContent='↩ 前の卓（'+last.code+'）に戻る';
+    lb.onclick=function(){try{localStorage.setItem(LSK,JSON.stringify(last));}catch(e){}location.href=location.pathname;};
+    $('lobbyErr').parentNode.insertBefore(lb,$('lobbyErr'));
+  }
 })();
 /* 前に入っていた卓へ戻る（画面が落ちた・ページが読み直された時）。役割はstateのisHostで判定する。
    電波が悪くて失敗したときは、卓の情報を消さずに3秒ごとにやり直す（卓が無くなっていた時だけ消す） */
@@ -1650,7 +1697,7 @@ function resumeSaved(){
   wakeUp.tried=true;
   ST.srv=saved.srv;
   api('/api/room/'+saved.code+'/state','GET',null,'?playerId='+saved.pid).then(function(j){
-    if(!j.ok||!j.view){localStorage.removeItem(LSK);return;}
+    if(!j.ok||!j.view){localStorage.removeItem(LSK);localStorage.removeItem(LSK+'_last');return;}
     ST.code=saved.code;ST.pid=saved.pid;$('lobbyErr').textContent='';
     ST.isHost=j.isHost;ST.you=j.you;ST.room=j.room;ST.view=j.view;ST.role=(saved.role==='dealer')?'dealer':'';
     if(ST.role==='dealer'){show('dealer');$('dCode').textContent='卓 '+ST.code;}

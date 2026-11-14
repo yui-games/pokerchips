@@ -37,7 +37,15 @@ function addPlayer(T,name){
 }
 function addChips(T,seat,amt){
   const p=T.players[seat]; if(!p)return {error:'no seat'};
-  amt=Math.max(0,Math.floor(+amt||0)); if(!amt)return {error:'金額を入れてください'};
+  amt=Math.trunc(+amt||0); if(!amt)return {error:'金額を入れてください'};
+  if(amt<0){
+    /* マイナス＝訂正用（勝者をまちがえて確定した時などに、多く渡した分を戻す）。ハンドの合間だけ・持ち点まで */
+    if(T.phase!=='idle')return {error:'チップを減らせるのはハンドの合間だけです'};
+    amt=Math.max(amt,-p.stack); if(!amt)return {error:'減らせるチップがありません'};
+    p.stack+=amt;
+    log(T,'✏️ '+p.name+' のチップ'+amt.toLocaleString()+'（訂正）');
+    return {ok:true};
+  }
   p.stack+=amt; if(p.stack>0)p.out=false;
   log(T,'💰 '+p.name+' にチップ+'+amt.toLocaleString());
   return {ok:true};
@@ -176,12 +184,21 @@ function startHand(T){
   T.handNo++; T.phase='hand'; T.street=0; T.pot=0; T.currentBet=0; T.showdown=null; T.lastResult=null;
   T.players.forEach(p=>{p.bet=0;p.cont=0;p.folded=false;p.allin=false;p.acted=false;p.inHand=false;});
   el.forEach(i=>{T.players[i].inHand=true;});
-  if(T.btnDraw&&el.indexOf(T.btnDraw.winner)>=0)T.dealer=T.btnDraw.winner;   /* くじ引きで決めたボタン */
-  else T.dealer=nextEligible(T,(T.dealer<0? T.players.length-1 : T.dealer));
-  T.btnDraw=null;
+  const prevEl=function(from){ for(let k=1;k<=T.players.length;k++){ const i=(from-k+T.players.length*2)%T.players.length; if(el.indexOf(i)>=0)return i; } return -1; };
   let sbSeat, bbSeat;
-  if(el.length===2){ sbSeat=T.dealer; bbSeat=nextEligible(T,T.dealer); }        /* ヘッズアップはD=SB */
-  else{ sbSeat=nextEligible(T,T.dealer); bbSeat=nextEligible(T,sbSeat); }
+  const fresh=(T.btnDraw&&el.indexOf(T.btnDraw.winner)>=0)||T.dealer<0||!(T.bbSeat>=0);
+  if(fresh){   /* 最初のハンド・くじ引き・本番スタート直後：ボタンから決める */
+    if(T.btnDraw&&el.indexOf(T.btnDraw.winner)>=0)T.dealer=T.btnDraw.winner;   /* くじ引きで決めたボタン */
+    else T.dealer=nextEligible(T,(T.dealer<0? T.players.length-1 : T.dealer));
+    if(el.length===2){ sbSeat=T.dealer; bbSeat=nextEligible(T,T.dealer); }        /* ヘッズアップはD=SB */
+    else{ sbSeat=nextEligible(T,T.dealer); bbSeat=nextEligible(T,sbSeat); }
+  }else{       /* 2ハンド目以降：BBを「前のBBの次の人」に進め、SBとボタンはその手前の人。
+                  人が飛んだ・復帰した直後でも、BBを飛ばされる人や2回続けてBBになる人が出ないようにする（2026-11-14） */
+    bbSeat=nextEligible(T,T.bbSeat);
+    sbSeat=prevEl(bbSeat);
+    T.dealer=(el.length===2)?sbSeat:prevEl(sbSeat);
+  }
+  T.btnDraw=null;
   postBlind(T,sbSeat,T.sb,'SB'); postBlind(T,bbSeat,T.bb,'BB');
   T.currentBet=T.bb; T.minRaise=T.bb;
   T.turn=nextActor(T,bbSeat);
@@ -294,7 +311,8 @@ function buildPots(T){
     });
     if(amt>0){
       const last=pots[pots.length-1];
-      if(last&&last.elig.join()===elig.join())last.amount+=amt;
+      /* 対象者がいない分（いちばん多く出した人が降りた分）は、直前のポットに足す */
+      if(last&&(!elig.length||last.elig.join()===elig.join()))last.amount+=amt;
       else pots.push({amount:amt,elig:elig});
     }
     prev=L;
