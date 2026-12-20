@@ -45,6 +45,22 @@
   #tNote.hidden{display:none;}
   body.small #tBlind{font-size:26px;} body.small #tClock{font-size:34px;} body.small #tNext{display:none;}
 
+  /* ===== 大きい時計（タイマーが動いている間だけ出るタブ） ===== */
+  #tabs button[data-t="clock"]{display:none;}
+  body.run #tabs button[data-t="clock"]{display:block;}
+  #bigBox{text-align:center;padding:2vh 8px;}
+  #bLv{font-size:min(4vw,4vh);font-weight:bold;color:var(--dim);} #bLv b{color:var(--gold);}
+  #bBlind{font-size:min(12vw,13vh);font-weight:900;color:var(--gold);line-height:1.1;white-space:nowrap;}
+  #bBlind small{font-size:.3em;color:var(--dim);margin-right:.4em;}
+  #bClock{font-size:min(30vw,36vh);font-weight:900;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:.02em;}
+  #bClock.warn{color:var(--red);}
+  #bNext{font-size:min(4.4vw,4.4vh);font-weight:bold;color:var(--dim);margin-top:1vh;}
+  /* 大きい時計を出している間は、上の帯の小さい時計をかくす（ボタンだけ残す） */
+  body.big #timer .in{grid-template-columns:1fr;}
+  body.big #timer .in>div:nth-child(1),body.big #timer .in>div:nth-child(2){display:none;}
+  body.big #tBtns{max-width:none;justify-content:center;}
+  body.big .foot{display:none;}
+
   /* ===== タブ ===== */
   #tabs{display:flex;gap:6px;margin:12px 0 10px;flex-wrap:wrap;}
   #tabs button{flex:1 1 auto;background:rgba(255,255,255,.1);box-shadow:none;white-space:nowrap;padding:10px 8px;}
@@ -245,6 +261,7 @@
 
 <div class="wrap">
   <div id="tabs">
+    <button data-t="clock" onclick="tab('clock')">⏱ 時計</button>
     <button data-t="judge" onclick="tab('judge')">🏆 どっちが勝ち？</button>
     <button data-t="eq" onclick="tab('eq')">🎯 勝率</button>
     <button data-t="pot" onclick="tab('pot')">💰 ポットを分ける</button>
@@ -253,6 +270,16 @@
     <button data-t="raise" onclick="tab('raise')">➕ コール・レイズ</button>
     <button data-t="cheat" onclick="tab('cheat')">📖 役の早見表</button>
     <button data-t="setup" onclick="tab('setup')">⚙ 設定</button>
+  </div>
+
+  <!-- ===== 大きい時計（タイマーが動いている間） ===== -->
+  <div class="pane" id="p_clock">
+    <div class="card" id="bigBox">
+      <div id="bLv"></div>
+      <div id="bBlind"></div>
+      <div id="bClock">--:--</div>
+      <div id="bNext"></div>
+    </div>
   </div>
 
   <!-- ===== どっちが勝ち？ ===== -->
@@ -490,8 +517,16 @@ function reqWake(){ try{ if(navigator.wakeLock&&S.running&&document.visibilitySt
 document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') reqWake(); });
 
 function tToggle(){
-  if(S.running){ S.elapsed=elapsedNow(); S.running=false; try{ if(wakeLock) wakeLock.release(); }catch(e){} }
-  else{ S.startAt=Date.now(); S.running=true; beep(660,.12); reqWake(); }
+  if(S.running){
+    S.elapsed=elapsedNow(); S.running=false; try{ if(wakeLock) wakeLock.release(); }catch(e){}
+    /* 止めたら、大きい時計をやめて元のタブに戻る */
+    if(S.tab==='clock') tab(S.prevTab||'judge');
+  }else{
+    S.startAt=Date.now(); S.running=true; beep(660,.12); reqWake();
+    /* 動かしたら、時計をまん中に大きく出す（ほかのタブを押せば、時計は上の帯に小さく出て動きつづける） */
+    if(S.tab!=='clock') S.prevTab=S.tab;
+    tab('clock'); window.scrollTo(0,0);
+  }
   save(); tRender();
 }
 function tStep(d){
@@ -510,6 +545,7 @@ function tAdd(sec){
 function tReset(){
   if(!confirm('タイマーをレベル1の最初にもどします。よいですか？')) return;
   S.running=false; S.elapsed=0; S.startAt=0; lastLv=0; warned=-1; S.unitAuto=true;
+  if(S.tab==='clock') tab(S.prevTab||'judge');
   save(); tRender(); renderSetup();
 }
 function tSetup(){ tab('setup'); window.scrollTo(0,0); }
@@ -548,6 +584,12 @@ function tRender(){
   var N=LEVELS[lv+1];
   $('tNext').textContent=last?'これ以上は上がりません':('次：'+fmt(N.sb)+' / '+fmt(N.bb)+(N.note?'（'+N.note+'）':''));
   $('bRun').textContent=S.running?'⏸ 止める':(e>0?'▶ 再開':'▶ スタート');
+  document.body.classList.toggle('run',!!S.running);
+  $('bLv').innerHTML=$('tLv').innerHTML;
+  $('bBlind').innerHTML=$('tBlind').innerHTML;
+  $('bClock').textContent=$('tClock').textContent;
+  $('bClock').className=$('tClock').className;
+  $('bNext').textContent=$('tNext').textContent;
   var nt=$('tNote');
   if(L.note){ nt.textContent='🧹 このレベルで：'+L.note+'（大きいチップに両替して箱へ）'; nt.classList.remove('hidden'); } else nt.classList.add('hidden');
   document.title=(last?'最終':(mm+':'+(ss<10?'0':'')+ss))+'｜'+L.sb+'/'+L.bb;
@@ -563,6 +605,7 @@ function tab(t){
   document.querySelectorAll('#tabs button').forEach(function(b){ b.classList.toggle('sel',b.getAttribute('data-t')===t); });
   /* タイマー以外を使っている間は、上のタイマーを小さくする（止めない） */
   document.body.classList.toggle('small',t!=='setup'&&window.innerWidth<=720);
+  document.body.classList.toggle('big',t==='clock');
   if(t==='pot') pRender();
   if(t==='raise') rCalc();
   if(t==='rank'){ rkRender(); rkPoll(); }
@@ -1152,6 +1195,7 @@ jRender(); pRender(); cRender(); renderSetup(); tRender();
   if(c.length===4&&c!==S.rk.code){ S.rk.code=c; S.rk.host=''; S.rk.sentAt=0; S.rk.sentTotal=null; S.tab='chips'; save(); }
   else if(c.length===4){ S.tab='chips'; }
 })();
+if(S.tab==='clock'&&!S.running) S.tab=S.prevTab||'judge';   /* 止まっているときは大きい時計を出さない */
 tab(S.tab||'judge');
 window.addEventListener('resize',function(){ document.body.classList.toggle('small',S.tab!=='setup'&&window.innerWidth<=720); });
 </script>
