@@ -69,11 +69,21 @@
   .slotRow .res{font-size:15px;font-weight:bold;margin-left:4px;}
   .slotRow.win .res{color:var(--gold);}
   .slotRow.win .who b,.slotRow.win .who input{color:var(--gold);}
-  #cardGrid{display:grid;grid-template-columns:repeat(13,1fr);gap:4px;margin-top:8px;}
-  #cardGrid button{padding:9px 0;font-size:14px;border-radius:6px;background:#fff;color:#111;box-shadow:none;font-weight:900;}
-  #cardGrid button.red{color:#c0392b;}
-  #cardGrid button:disabled{opacity:.16;}
+  #cardGrid,#eqGrid{display:grid;grid-template-columns:repeat(13,1fr);gap:4px;margin-top:8px;}
+  #cardGrid button,#eqGrid button{padding:9px 0;font-size:14px;border-radius:6px;background:#fff;color:#111;box-shadow:none;font-weight:900;}
+  #cardGrid button.red,#eqGrid button.red{color:#c0392b;}
+  #cardGrid button:disabled,#eqGrid button:disabled{opacity:.16;}
   #judgeRes{font-size:20px;font-weight:900;color:var(--gold);min-height:28px;margin:6px 0;}
+
+  /* ===== 勝率 ===== */
+  #eqGrid .sr{display:contents;}
+  #eqRes{margin-top:8px;background:rgba(4,20,12,.6);border:2px solid var(--line);border-radius:14px;padding:8px 12px;min-height:132px;}
+  #eqRes .big{font-size:38px;font-weight:900;color:var(--gold);line-height:1.15;}
+  #eqRes .big.run{opacity:.55;}
+  #eqRes .sub{font-size:15px;margin-top:2px;}
+  #eqRes .tag{display:inline-block;font-weight:900;font-size:16px;border-radius:99px;padding:1px 10px;background:rgba(255,255,255,.12);}
+  #eqRes .msg{font-size:15px;line-height:1.6;}
+  #eqRes .note{font-size:12.5px;color:var(--dim);margin-top:4px;line-height:1.5;}
 
   /* ===== ポット ===== */
   table.pt{width:100%;border-collapse:collapse;}
@@ -158,7 +168,7 @@
     .jCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:0 18px;align-items:start;}
     .slot{width:46px;height:58px;font-size:16px;} .slotRow{margin-bottom:5px;}
     #judgeRes{margin:0 0 6px;min-height:52px;}
-    #cardGrid{margin-top:0;gap:5px;} #cardGrid button{padding:12px 0;font-size:14px;}
+    #cardGrid,#eqGrid{margin-top:0;gap:5px;} #cardGrid button,#eqGrid button{padding:12px 0;font-size:14px;}
     #p_pot.on{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"in pots" "pay pots";grid-template-rows:auto 1fr;gap:0 10px;align-items:start;}
     #potIn{grid-area:in;} #potPots{grid-area:pots;} #potPay{grid-area:pay;}
     .potHint2{display:none;} #payout{display:flex;flex-wrap:wrap;gap:0 22px;} #payout>div:last-child{flex-basis:100%;}
@@ -186,7 +196,9 @@
     #tabs button{font-size:14px;padding:9px 4px;}
     .slotRow .who{width:100%;}
     .slot{width:44px;height:58px;font-size:15px;}
-    #cardGrid{gap:3px;} #cardGrid button{font-size:12px;padding:9px 0;}
+    #cardGrid,#eqGrid{gap:3px;} #cardGrid button,#eqGrid button{font-size:12px;padding:9px 0;}
+    /* 勝率はスマホで使うので、カードのボタンを大きく（1マーク＝7枚×2段） */
+    #eqGrid{display:block;} #eqGrid .sr{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px;} #eqGrid button{font-size:16px;padding:0;height:40px;}
     table.pt input[type=number]{width:84px;}
     .chipRow{gap:6px;} .chipRow .nm{width:58px;font-size:13px;} .chip{width:38px;height:38px;font-size:11px;border-width:4px;} .chipRow .cnt{width:56px;padding:8px 4px;} .chipRow button{width:40px;height:40px;} .chipRow button.p5{display:none;} .chipRow .sub{font-size:14px;}
     .fld{grid-template-columns:1fr 120px;}
@@ -217,6 +229,7 @@
 <div class="wrap">
   <div id="tabs">
     <button data-t="judge" onclick="tab('judge')">🏆 どっちが勝ち？</button>
+    <button data-t="eq" onclick="tab('eq')">🎯 勝率</button>
     <button data-t="pot" onclick="tab('pot')">💰 ポットを分ける</button>
     <button data-t="chips" onclick="tab('chips')">🧮 チップを数える</button>
     <button data-t="rank" onclick="tab('rank')">📊 順位</button>
@@ -245,6 +258,27 @@
       <div class="rowf" style="margin-top:10px">
         <button class="gold" id="jToPot" onclick="jToPot()" disabled>この結果でポットを分ける →</button>
       </div>
+     </div>
+    </div>
+  </div>
+
+  <!-- ===== 勝率（入れたカードはこの端末の中だけ・保存しない） ===== -->
+  <div class="pane" id="p_eq">
+    <div class="card jCard">
+     <div class="jL">
+      <h2>🎯 いまの勝率</h2>
+      <p class="hint">自分の手札2枚をえらぶと、勝てる見こみが出ます。場にカードが出たら足してください（場は 0・3・4・5枚のときに計算）。手札が見えてしまうので、自分のスマホで使ってください。入れたカードは保存しません。</p>
+      <div class="rowf" style="margin-bottom:8px">
+        <b>相手の人数</b>
+        <button class="sm" onclick="eqOppAdj(-1)">−</button><b id="eqNum" style="font-size:22px;min-width:28px;text-align:center"></b><button class="sm" onclick="eqOppAdj(1)">＋</button>
+        <span class="grow"></span>
+        <button class="ghost sm" onclick="eqClear()">カードを全部消す</button>
+      </div>
+      <div id="eqSlots"></div>
+      <div id="eqRes"></div>
+     </div>
+     <div class="jR">
+      <div id="eqGrid"></div>
      </div>
     </div>
   </div>
@@ -492,6 +526,141 @@ function tab(t){
   if(t==='raise') rCalc();
   if(t==='rank'){ rkRender(); rkPoll(); }
   if(t==='chips') rkSendRender();
+  if(t==='eq') eqRender();
+}
+
+/* ============================================================
+   🎯 勝率（チップアプリ index.html の勝率計算と同じ中身）
+   自分の手札2枚＋場（0/3/4/5枚）から、相手の手札と足りない場のカードを何千回もためしに配って目安を出す。
+   役の判定は poker_core.js（score5/cmpScore/best7/handName）。カードは保存しない（メモリだけ）。
+   ============================================================ */
+/* ===== EQ_ENGINE_BEGIN ===== */
+function eqBestN(cards){
+  if(cards.length>=7)return best7(cards);
+  if(cards.length===5)return score5(cards);
+  var best=null;
+  for(var i=0;i<cards.length;i++){
+    var s=score5(cards.filter(function(_,j){return j!==i;}));
+    if(!best||cmpScore(s,best)>0)best=s;
+  }
+  return best;
+}
+function eqDeck(known){
+  var used={},d=[];
+  known.forEach(function(c){used[c.r*4+c.s]=1;});
+  for(var r=2;r<=14;r++)for(var s=0;s<4;s++)if(!used[r*4+s])d.push({r:r,s:s});
+  return d;
+}
+/* 引き分けは等分（2人で分けたら0.5勝）。acc={n:回数, eq:勝ち数(分け含む), tie:引き分けの回数} */
+function eqRun(hole,board,opp,iters,acc,deck,rnd){
+  acc=acc||{n:0,eq:0,tie:0};
+  deck=deck||eqDeck(hole.concat(board));
+  rnd=rnd||Math.random;
+  var needB=5-board.length, need=needB+2*opp, L=deck.length;
+  var fixedMe=(needB===0)?best7(hole.concat(board)):null;
+  for(var it=0;it<iters;it++){
+    for(var k=0;k<need;k++){ var j=k+Math.floor(rnd()*(L-k)); var t=deck[k];deck[k]=deck[j];deck[j]=t; }
+    var b=board.slice(); for(var q=0;q<needB;q++)b.push(deck[q]);
+    var me=fixedMe||best7(hole.concat(b));
+    var lose=false,ties=0;
+    for(var o=0;o<opp;o++){
+      var sc=best7([deck[needB+2*o],deck[needB+2*o+1]].concat(b));
+      var cmp=cmpScore(sc,me);
+      if(cmp>0){lose=true;break;}
+      if(cmp===0)ties++;
+    }
+    acc.n++;
+    if(!lose){ if(ties){acc.eq+=1/(ties+1);acc.tie++;} else acc.eq+=1; }
+  }
+  return acc;
+}
+function eqIters(opp){ return opp<=1?8000:opp<=2?6000:opp<=4?5000:4000; }
+function eqLabel(eq,opp){
+  var fair=1/(opp+1), r=eq/fair;
+  if(r>=1.6)return {t:'かなり強い',c:'#7dffb0'};
+  if(r>=1.15)return {t:'強め',c:'#bdf0d0'};
+  if(r>=0.85)return {t:'ふつう',c:'#f2f7f2'};
+  if(r>=0.55)return {t:'弱め',c:'#ffd27a'};
+  return {t:'かなり弱い',c:'#ff9b9b'};
+}
+/* ===== EQ_ENGINE_END ===== */
+var EQ_LBL=['1枚目','2枚目','フロップ','フロップ','フロップ','ターン','リバー'];
+var EQ={slots:[null,null,null,null,null,null,null],sel:0,run:0,res:null};
+function eqOpp(){ return Math.max(1,Math.min(9,(S.eqOpp|0)||1)); }
+function eqOppAdj(d){ S.eqOpp=Math.max(1,Math.min(9,eqOpp()+d)); save(); $('eqNum').textContent=eqOpp(); eqStart(); }
+function eqClear(){ EQ.slots=[null,null,null,null,null,null,null]; EQ.sel=0; eqRender(); eqStart(); }
+function eqTapSlot(i){
+  var had=!!EQ.slots[i];
+  if(had) EQ.slots[i]=null;
+  EQ.sel=i; eqRender();
+  if(had) eqStart();
+}
+function eqTapCard(r,s){
+  var i=EQ.sel;
+  if(i<0||i>=7||EQ.slots[i]) i=EQ.slots.findIndex(function(c){return !c;});
+  if(i<0) return;
+  EQ.slots[i]={r:r,s:s};
+  EQ.sel=EQ.slots.findIndex(function(c){return !c;});
+  eqRender(); eqStart();
+}
+function eqRender(){
+  $('eqNum').textContent=eqOpp();
+  var h='';
+  [['自分の手札',0,2],['場のカード',2,7]].forEach(function(row){
+    h+='<div class="slotRow"><div class="who"><b>'+row[0]+'</b></div>';
+    for(var i=row[1];i<row[2];i++){
+      var c=EQ.slots[i];
+      h+='<div class="slot'+(i===EQ.sel?' sel':'')+(c?' filled'+(SUIT_RED[c.s]?' red':''):'')+'" onclick="eqTapSlot('+i+')">'+cardHtml(c,EQ_LBL[i])+'</div>';
+    }
+    h+='</div>';
+  });
+  $('eqSlots').innerHTML=h;
+  var used={}; EQ.slots.forEach(function(c){ if(c) used[c.r+'-'+c.s]=1; });
+  var g='';
+  [3,2,1,0].forEach(function(s){
+    g+='<div class="sr">';
+    RANKS.forEach(function(r){ g+='<button class="'+(SUIT_RED[s]?'red':'')+'"'+(used[r+'-'+s]?' disabled':'')+' onclick="eqTapCard('+r+','+s+')">'+SUITS[s]+RJ[r]+'</button>'; });
+    g+='</div>';
+  });
+  $('eqGrid').innerHTML=g;
+  eqShowRes();
+}
+function eqShowRes(){
+  var box=$('eqRes');
+  var hole=EQ.slots.slice(0,2).filter(Boolean), bn=EQ.slots.slice(2).filter(Boolean).length;
+  if(hole.length<2){ box.innerHTML='<div class="msg">まず「自分の手札」を<b>2枚</b>えらんでください。<br>場にカードが出たら「場のカード」にも入れると、そのときの勝率が出ます。</div>'; return; }
+  if(bn===1||bn===2){ box.innerHTML='<div class="msg">場のカードは <b>0枚・3枚・4枚・5枚</b> のときに計算します（いま'+bn+'枚）。</div>'; return; }
+  var R=EQ.res;
+  if(!R||!R.acc.n){ box.innerHTML='<div class="big run">勝率 計算中…</div>'; return; }
+  var eq=R.acc.eq/R.acc.n, tie=R.acc.tie/R.acc.n, lb=eqLabel(eq,R.opp), fair=Math.round(100/(R.opp+1));
+  var h='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="big'+(R.done?'':' run')+'">勝率 約'+Math.round(eq*100)+'%</span>'
+    +'<span class="tag" style="color:'+lb.c+'">'+lb.t+'</span></div>'
+    +'<div class="sub">引き分け 約'+Math.round(tie*100)+'%　<span style="color:var(--dim);font-size:13px">（相手'+R.opp+'人なら、平均は約'+fair+'%）</span></div>';
+  if(R.cur) h+='<div class="sub">いまの役：<b>'+esc(R.cur)+'</b></div>';
+  h+='<div class="note">'+(R.done?'':'計算中…（'+fmt(R.acc.n)+'回）')
+    +'相手'+R.opp+'人の手札と残りのカードを何千回もためしに配ってみた目安です（相手が最後まで降りない場合）。</div>';
+  box.innerHTML=h;
+}
+/* 数ミリ秒ずつ小分けにして、画面とタイマーが固まらないようにする。入力が変わったら前の計算は捨てる */
+function eqStart(){
+  var id=++EQ.run; EQ.res=null;
+  var hole=EQ.slots.slice(0,2).filter(Boolean), board=EQ.slots.slice(2).filter(Boolean);
+  eqShowRes();
+  if(hole.length<2||board.length===1||board.length===2) return;
+  var opp=eqOpp(), total=eqIters(opp), deck=eqDeck(hole.concat(board)), acc={n:0,eq:0,tie:0};
+  var cur=board.length>=3?handName(eqBestN(hole.concat(board))):'';
+  var tStart=Date.now();
+  function step(){
+    if(id!==EQ.run) return;
+    var t0=Date.now();
+    while(acc.n<total&&Date.now()-t0<12) eqRun(hole,board,opp,Math.min(50,total-acc.n),acc,deck);
+    /* 古い端末で時間がかかりすぎるときは、3,000回以上ためしたら8秒で打ち切る（誤差は±2%程度） */
+    if(acc.n>=3000&&Date.now()-tStart>8000) total=acc.n;
+    EQ.res={acc:acc,total:total,opp:opp,cur:cur,done:acc.n>=total};
+    eqShowRes();
+    if(!EQ.res.done) setTimeout(step,0);
+  }
+  setTimeout(step,0);
 }
 
 /* ============================================================
