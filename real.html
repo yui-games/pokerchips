@@ -113,6 +113,11 @@
   .chipRow .sub{margin-left:auto;font-size:17px;font-weight:bold;color:var(--dim);font-variant-numeric:tabular-nums;}
   #chipTotal{font-size:40px;font-weight:900;color:var(--gold);text-align:right;}
   #chipTotal small{font-size:15px;color:var(--dim);margin-right:8px;}
+  #chipTotal.minus{color:var(--red);}
+  #rbRow{margin-top:10px;padding-top:8px;gap:6px 8px;}
+  #rbRow input{width:104px;text-align:right;}
+  #rbNum{font-size:22px;min-width:26px;text-align:center;}
+  #rbNote{font-size:13.5px;color:var(--dim);line-height:1.5;flex:1 1 200px;min-width:0;}
 
   /* ===== 順位 ===== */
   .rkHead{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px;}
@@ -185,12 +190,13 @@
     .potBox{padding:6px 10px;margin-top:6px;} .potBox .w{font-size:16px;margin-top:2px;} #payout{font-size:18px;line-height:1.55;}
     #chipRows{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;}
     #chipTotal{font-size:34px;}
+    .chipRow{padding:4px 0;} #rbRow{margin-top:5px;padding-top:0;} #cFoot{margin-top:4px!important;}
     #p_raise.on{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 10px;align-items:start;}
     .fld{margin-bottom:5px;} .fld input{padding:6px 10px;} .ans{line-height:1.6;}
     #rkList.two{columns:2;column-gap:10px;} #rkList.two .rkRow{break-inside:avoid;}
     .rkRow{padding:5px 10px;margin-bottom:5px;} .rkRow .no{font-size:26px;width:92px;} .rkRow .nm{font-size:23px;} .rkRow .pt{font-size:28px;}
     .rkHead{margin-bottom:6px;} .rkQr{width:112px;height:112px;} .rkCode{font-size:34px;}
-    #cheat img{max-height:calc(100vh - 185px);width:auto;max-width:100%;}
+    #cheat{padding:6px;} #cheat h2{display:none;} #cheat img{max-height:calc(100vh - 180px);width:auto;max-width:100%;}
     #lvTable td{padding:1px 4px;font-size:15px;}
     #setCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px;align-items:start;}
     #stackBox{margin-bottom:8px;} .stk{gap:4px 12px;} .stk span.one{font-size:16px;}
@@ -212,6 +218,7 @@
     table.pt input[type=number]{width:84px;}
     .chipRow{gap:6px;} .chipRow .nm{width:58px;font-size:13px;} .chip{width:38px;height:38px;font-size:11px;border-width:4px;} .chipRow .cnt{width:56px;padding:8px 4px;} .chipRow button{width:40px;height:40px;} .chipRow button.p5{display:none;} .chipRow .sub{font-size:14px;}
     .fld{grid-template-columns:1fr 120px;}
+    #cheat{padding:4px;} #cheat h2{display:none;}   /* スマホは早見表を画面の幅いっぱいに */
   }
 </style>
 </head>
@@ -328,11 +335,16 @@
   <div class="pane" id="p_chips">
     <div class="card">
       <h2>🧮 チップを数える</h2>
-      <p class="hint">色ごとの枚数を入れると、合計の点数が出ます。数字をタップして直接入れることもできます。</p>
+      <p class="hint">色ごとの枚数を入れると、合計の点数が出ます。数字をタップして直接入れることもできます。買い直しをした人は回数を入れると、そのぶんを引いた所持点になります。</p>
       <div id="chipRows"></div>
-      <div class="rowf" style="margin-top:10px">
+      <div class="rowf" id="rbRow">
+        <b>買い直し（リバイ）</b>
+        <button class="sm" onclick="rbAdd(-1)" aria-label="買い直しをへらす">−</button><b id="rbNum"></b><b>回</b><button class="sm" onclick="rbAdd(1)" aria-label="買い直しをふやす">＋</button>
+        <span style="margin-left:8px">1回</span><input id="rbPt" type="number" inputmode="numeric" min="0" oninput="rbSet(this.value)" aria-label="買い直し1回ぶんの点数"><span>点</span>
+      </div>
+      <div class="rowf" id="cFoot" style="margin-top:10px">
         <button class="ghost sm" onclick="cClear()">0にもどす</button>
-        <span class="grow"></span>
+        <div id="rbNote"></div>
         <div id="chipTotal"></div>
       </div>
     </div>
@@ -362,7 +374,7 @@
 
   <!-- ===== 早見表 ===== -->
   <div class="pane" id="p_cheat">
-    <div class="card" id="cheat"><h2>📖 役の早見表</h2><img src="assets/cheatsheet.webp" alt="初心者向けポーカー早見表（役の強さ・アクション）" loading="lazy"></div>
+    <div class="card" id="cheat"><h2>📖 役の早見表</h2><picture><source media="(orientation:landscape)" srcset="assets/cheatsheet_wide.webp"><img src="assets/cheatsheet_tall.webp" alt="ポーカー早見表（役の強さ・自分の番でできること）" loading="lazy"></picture></div>
   </div>
 
   <!-- ===== 設定 ===== -->
@@ -909,15 +921,28 @@ function cRender(){
       +'<button class="ghost p5" style="width:auto;padding:0 10px;font-size:15px" onclick="cAdd('+c.v+',5)">＋5</button>'
       +'<span class="sub" id="cs'+c.v+'"></span></div>';
   });
-  $('chipRows').innerHTML=h; cTotal();
+  $('chipRows').innerHTML=h; $('rbPt').value=S.rebuyPt||''; cTotal();
 }
 function chipSum(counts){ return CHIPS.reduce(function(a,c){ return a+c.v*(Math.max(0,counts[c.v]|0)); },0); }
 function cTotal(){
   CHIPS.forEach(function(c){ var n=S.chips[c.v]|0; $('cs'+c.v).textContent=n?fmt(n*c.v):''; });
   var cnt=CHIPS.reduce(function(a,c){return a+(S.chips[c.v]|0);},0);
-  $('chipTotal').innerHTML='<small>'+cnt+'枚で</small>'+fmt(chipSum(S.chips))+' 点';
+  var n=rbN(), net=netTotal(), el=$('chipTotal');
+  $('rbNum').textContent=n;
+  $('rbPt').placeholder=MODES[curMode()].pt;
+  el.classList.toggle('minus',net<0);
+  el.innerHTML=n?('<small>所持点</small>'+fmt(net)+' 点'):('<small>'+cnt+'枚で</small>'+fmt(net)+' 点');
+  $('rbNote').innerHTML=n?('チップ '+fmt(chipSum(S.chips))+'点（'+cnt+'枚）− 買い直し '+fmt(rbPt())+'点×'+n+'回 ＝ <b style="color:var(--txt)">'+fmt(net)+'点</b>')
+                         :('1回ぶんは、設定の持ち点（'+fmt(MODES[curMode()].pt)+'点）です。ちがうときは数字を入れてください。');
   rkSendRender();
 }
+/* 買い直し（リバイ）：受け取ったチップのぶんを引いて所持点にする。1回ぶん＝設定の遊び方の持ち点（数字を入れればその額）。
+   回数は「0にもどす」では消さない（数え直しのたびに入れ直さなくてよいように） */
+function rbN(){ return Math.max(0,Math.min(99,S.rebuy|0)); }
+function rbPt(){ var v=Math.floor(+S.rebuyPt||0); return v>0?v:MODES[curMode()].pt; }
+function netTotal(){ return chipSum(S.chips)-rbN()*rbPt(); }
+function rbAdd(d){ S.rebuy=Math.max(0,Math.min(99,rbN()+d)); save(); cTotal(); }
+function rbSet(x){ S.rebuyPt=Math.max(0,Math.floor(+x||0))||''; save(); cTotal(); }
 function cAdd(v,d){ S.chips[v]=Math.max(0,(S.chips[v]|0)+d); save(); cRender(); }
 function cSet(v,x){ S.chips[v]=Math.max(0,Math.floor(+x||0)); save(); cTotal(); }
 function cClear(){ S.chips={}; save(); cRender(); }
@@ -975,7 +1000,7 @@ function rkSend(){
   var nm=($('rkName')?$('rkName').value:S.rk.name||'').trim().slice(0,10);
   if(!nm){ RK.msg='名前を入れてください'; rkSendRender(); return; }
   S.rk.name=nm; save();
-  var total=chipSum(S.chips);
+  var total=netTotal();
   RK.msg='送っています…'; rkSendRender();
   rkApi('/api/room/'+S.rk.code+'/count',{pid:rkPid(),name:nm,total:total}).then(function(r){
     if(!r.ok){ RK.msg='送れませんでした：'+(r.error||''); rkSendRender(); return; }
@@ -1001,7 +1026,7 @@ function rkList(){
   el.className=RK.list.length>5?'two':'';
   el.innerHTML=RK.list.map(function(e){
     return '<div class="rkRow'+(e.rank===1?' top':'')+(e.you?' you':'')+'"><div class="no">'+(e.rank===1?'👑':'')+e.rank+'位</div>'
-      +'<div class="nm">'+esc(e.name)+(e.you?'（自分）':'')+'<small>'+rkAgo(e.at)+'</small></div><div class="pt">'+fmt(e.total)+'</div>'
+      +'<div class="nm">'+esc(e.name)+(e.you?'（自分）':'')+'<small>'+rkAgo(e.at)+'</small></div><div class="pt"'+(e.total<0?' style="color:var(--red)"':'')+'>'+fmt(e.total)+'</div>'
       +(RK.isHost?'<button onclick="rkDel(\''+e.k+'\')" aria-label="この行を消す">✕</button>':'')+'</div>';
   }).join('')+'<p class="hint" style="text-align:right">'+RK.list.length+'人　合計 '+fmt(sum)+' 点</p>';
 }
@@ -1034,13 +1059,13 @@ function rkSendRender(){
       +(RK.err?'<p class="warnTxt">'+esc(RK.err)+'</p>':'');
     return;
   }
-  var total=chipSum(S.chips), keep=$('rkName')?$('rkName').value:S.rk.name;
+  var total=netTotal(), keep=$('rkName')?$('rkName').value:S.rk.name;
   var changed=S.rk.sentTotal!==null&&S.rk.sentTotal!==total;
   el.innerHTML='<h2>📊 順位に送る（部屋 '+esc(S.rk.code)+'）</h2>'
     +'<div class="rowf"><input id="rkName" maxlength="10" placeholder="名前（10文字まで）" value="'+esc(keep||'')+'">'
-    +'<button class="gold" onclick="rkSend()">この合計（'+fmt(total)+'点）を送る</button></div>'
+    +'<button class="gold" onclick="rkSend()">この'+(rbN()?'所持点':'合計')+'（'+fmt(total)+'点）を送る</button></div>'
     +'<p class="hint" style="margin:8px 0 0">'+esc(RK.msg||(S.rk.sentTotal!==null?'前に送ったのは '+fmt(S.rk.sentTotal)+' 点です。':'名前を入れて送ると、真ん中の端末の順位に出ます。'))
-    +(changed?'<br><b style="color:var(--gold)">枚数が変わっています。送り直すと順位が更新されます。</b>':'')+'</p>';
+    +(changed?'<br><b style="color:var(--gold)">点数が変わっています。送り直すと順位が更新されます。</b>':'')+'</p>';
 }
 setInterval(function(){ if(S.rk.code&&S.tab==='rank'&&document.visibilityState==='visible') rkPoll(); },4000);
 
@@ -1101,6 +1126,7 @@ function renderStack(){
     +(M.low10?'10 が少なめなので、足りなくなったら 50 で両替。':'')
     +(M.two?'<br>2卓とも同じ時計でブラインドを上げ、残りが合わせて6人になったら1卓にまとめます。':'')+'</div>';
   $('stackBox').innerHTML=h;
+  if($('cs1')) cTotal();
 }
 function renderSetup(){
   renderStack();
