@@ -104,6 +104,22 @@
   #chipTotal{font-size:40px;font-weight:900;color:var(--gold);text-align:right;}
   #chipTotal small{font-size:15px;color:var(--dim);margin-right:8px;}
 
+  /* ===== 順位 ===== */
+  .rkHead{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px;}
+  .rkCode{font-size:40px;font-weight:900;color:var(--gold);letter-spacing:.2em;line-height:1;}
+  .rkQr{width:150px;height:150px;background:#fff;border-radius:10px;padding:4px;flex:none;}
+  .rkQr svg{width:100%;height:100%;display:block;}
+  .rkRow{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;margin-bottom:6px;background:rgba(255,255,255,.06);border:2px solid transparent;}
+  .rkRow.top{border-color:var(--gold);background:rgba(232,198,106,.14);}
+  .rkRow.you{border-color:#7fd0ff;}
+  .rkRow .no{font-size:30px;font-weight:900;width:104px;flex:none;text-align:center;color:var(--gold);white-space:nowrap;}
+  .rkRow .nm{font-size:26px;font-weight:900;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .rkRow .nm small{display:block;font-size:12px;color:var(--dim);font-weight:bold;}
+  .rkRow .pt{font-size:32px;font-weight:900;font-variant-numeric:tabular-nums;}
+  .rkRow button{padding:4px 10px;font-size:14px;box-shadow:none;background:rgba(255,255,255,.12);}
+  #rkName{width:100%;max-width:260px;}
+  @media (max-width:720px){ .rkRow .no{font-size:19px;width:62px;} .rkRow{gap:8px;padding:8px 6px;} .rkRow .nm{font-size:18px;} .rkRow .pt{font-size:22px;} .rkCode{font-size:30px;} .rkQr{width:120px;height:120px;} }
+
   /* ===== レイズ・コール ===== */
   .fld{display:grid;grid-template-columns:1fr 150px;gap:6px 10px;align-items:center;margin-bottom:8px;}
   .fld label{font-size:15px;font-weight:bold;line-height:1.4;}
@@ -165,6 +181,7 @@
     <button data-t="judge" onclick="tab('judge')">🏆 どっちが勝ち？</button>
     <button data-t="pot" onclick="tab('pot')">💰 ポットを分ける</button>
     <button data-t="chips" onclick="tab('chips')">🧮 チップを数える</button>
+    <button data-t="rank" onclick="tab('rank')">📊 順位</button>
     <button data-t="raise" onclick="tab('raise')">➕ コール・レイズ</button>
     <button data-t="cheat" onclick="tab('cheat')">📖 役の早見表</button>
     <button data-t="setup" onclick="tab('setup')">⚙ 設定</button>
@@ -233,6 +250,12 @@
         <div id="chipTotal"></div>
       </div>
     </div>
+    <div class="card" id="rkSend"></div>
+  </div>
+
+  <!-- ===== 順位 ===== -->
+  <div class="pane" id="p_rank">
+    <div class="card" id="rkBox"></div>
   </div>
 
   <!-- ===== コール・レイズ ===== -->
@@ -289,6 +312,7 @@
 </div>
 
 <script src="poker_core.js"></script>
+<script src="qr.js"></script>
 <script>
 /* ============================================================
    ポーカー おたすけ（実物チップ用）
@@ -320,7 +344,8 @@ var LSK='poker_real_v1';
 var S={ tab:'judge', iv:15, running:false, startAt:0, elapsed:0, snd:true,
         names:['A','B'], jn:2, board:[null,null,null,null,null], holes:[[null,null],[null,null]],
         pn:3, pnames:['A','B','C'], cont:['','',''], fold:[false,false,false], rank:[0,0,0],
-        unit:10, unitAuto:true, btn:0, chips:{}, r:{cur:'',prev:'',mine:''} };
+        unit:10, unitAuto:true, btn:0, chips:{}, r:{cur:'',prev:'',mine:''},
+        rk:{code:'',host:'',pid:'',name:'',sentAt:0,sentTotal:null} };
 try{ var sv=JSON.parse(localStorage.getItem(LSK)||'null'); if(sv&&typeof sv==='object'){ for(var k in sv) S[k]=sv[k]; } }catch(e){}
 function save(){ try{ localStorage.setItem(LSK,JSON.stringify(S)); }catch(e){} }
 
@@ -423,6 +448,8 @@ function tab(t){
   document.body.classList.toggle('small',t!=='setup'&&window.innerWidth<=720);
   if(t==='pot') pRender();
   if(t==='raise') rCalc();
+  if(t==='rank'){ rkRender(); rkPoll(); }
+  if(t==='chips') rkSendRender();
 }
 
 /* ============================================================
@@ -649,10 +676,125 @@ function cTotal(){
   CHIPS.forEach(function(c){ var n=S.chips[c.v]|0; $('cs'+c.v).textContent=n?fmt(n*c.v):''; });
   var cnt=CHIPS.reduce(function(a,c){return a+(S.chips[c.v]|0);},0);
   $('chipTotal').innerHTML='<small>'+cnt+'枚で</small>'+fmt(chipSum(S.chips))+' 点';
+  rkSendRender();
 }
 function cAdd(v,d){ S.chips[v]=Math.max(0,(S.chips[v]|0)+d); save(); cRender(); }
 function cSet(v,x){ S.chips[v]=Math.max(0,Math.floor(+x||0)); save(); cTotal(); }
 function cClear(){ S.chips={}; save(); cRender(); }
+
+/* ============================================================
+   📊 順位（各自のスマホから合計を送り、中央の端末で順位を見る）
+   部屋は pokerchips-server の「順位の部屋」。送るのは呼び名と合計の点数だけ。12時間で自動で消える。
+   ============================================================ */
+var SRV=(function(){
+  /* 確認用：?s= はこのPCの中（127.0.0.1 / localhost）だけ受けつける */
+  try{ var q=new URLSearchParams(location.search).get('s'); if(q&&/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(q)) return q; }catch(e){}
+  return 'https://pokerchips-server.yui-games.workers.dev';
+})();
+var RK={list:null,isHost:false,err:'',msg:'',busy:false,now:0};
+function rkPid(){
+  if(!S.rk.pid){ var a='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789',p=''; for(var i=0;i<16;i++) p+=a[Math.floor(Math.random()*a.length)]; S.rk.pid=p; save(); }
+  return S.rk.pid;
+}
+function rkApi(path,body){
+  var opt=body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{};
+  return fetch(SRV+path,opt).then(function(r){ return r.json().catch(function(){return {error:'サーバーの返事が読めませんでした'};}); })
+    .catch(function(){ return {error:'つながりません（電波を確かめてください）'}; });
+}
+function rkCreate(){
+  if(RK.busy) return; RK.busy=true; RK.err='';
+  rkApi('/api/room/create',{kind:'count'}).then(function(r){
+    RK.busy=false;
+    if(!r.ok||r.kind!=='count'){ RK.err=r.error||'部屋を作れませんでした（サーバーが古いかもしれません）'; rkRender(); return; }
+    S.rk.code=r.code; S.rk.host=r.host; S.rk.sentAt=0; S.rk.sentTotal=null; save(); RK.list=[]; RK.isHost=true; rkRender(); rkPoll();
+  });
+}
+function rkJoin(code){
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
+  if(code.length!==4){ RK.err='コードは4文字です'; rkRender(); return; }
+  RK.err='';
+  rkApi('/api/room/'+code+'/rank?pid='+rkPid()).then(function(r){
+    if(!r.ok){ RK.err=r.error||'その部屋は見つかりません'; rkRender(); return; }
+    if(S.rk.code!==code){ S.rk.host=''; S.rk.sentAt=0; S.rk.sentTotal=null; }
+    S.rk.code=code; save(); RK.list=r.entries; RK.now=r.now; RK.isHost=!!r.isHost; rkRender(); rkSendRender();
+  });
+}
+function rkLeave(){
+  if(!confirm(S.rk.host?'この端末を順位の部屋から外します（部屋は12時間で自動で消えます）。よいですか？':'順位の部屋から外れます。よいですか？')) return;
+  S.rk.code=''; S.rk.host=''; S.rk.sentAt=0; S.rk.sentTotal=null; save(); RK.list=null; RK.err=''; rkRender(); rkSendRender();
+}
+function rkPoll(){
+  if(!S.rk.code) return;
+  rkApi('/api/room/'+S.rk.code+'/rank?pid='+rkPid()+(S.rk.host?'&host='+S.rk.host:'')).then(function(r){
+    if(!r.ok){ RK.err=r.error||''; if(S.tab==='rank') rkRender(); return; }
+    RK.err=''; RK.list=r.entries; RK.now=r.now; RK.isHost=!!r.isHost;
+    if(S.tab==='rank') rkList();
+  });
+}
+function rkSend(){
+  var nm=($('rkName')?$('rkName').value:S.rk.name||'').trim().slice(0,10);
+  if(!nm){ RK.msg='名前を入れてください'; rkSendRender(); return; }
+  S.rk.name=nm; save();
+  var total=chipSum(S.chips);
+  RK.msg='送っています…'; rkSendRender();
+  rkApi('/api/room/'+S.rk.code+'/count',{pid:rkPid(),name:nm,total:total}).then(function(r){
+    if(!r.ok){ RK.msg='送れませんでした：'+(r.error||''); rkSendRender(); return; }
+    S.rk.sentAt=Date.now(); S.rk.sentTotal=total; save(); RK.list=r.entries; RK.now=r.now;
+    var me=r.entries.filter(function(e){return e.you;})[0];
+    RK.msg='送りました。いま '+(me?me.rank+'位（'+r.entries.length+'人中）':'')+'。チップが動いたら、数え直してもう一度送ってください。'; rkSendRender();
+  });
+}
+function rkDel(k,all){
+  if(!confirm(all?'全員の点数を消します。よいですか？':'この行を消します。よいですか？')) return;
+  rkApi('/api/room/'+S.rk.code+'/remove',{host:S.rk.host,k:k,all:!!all}).then(function(r){ if(r.ok){ RK.list=r.entries; RK.now=r.now; rkList(); } });
+}
+function rkAgo(at){
+  var m=Math.floor(((RK.now||Date.now())-at)/60000);
+  return m<1?'たったいま更新':(m<60?m+'分前に更新':Math.floor(m/60)+'時間前に更新');
+}
+function rkUrl(){ return location.origin+location.pathname+'?c='+S.rk.code+(SRV.indexOf('workers.dev')<0?'&s='+encodeURIComponent(SRV):''); }
+function rkList(){
+  var el=$('rkList'); if(!el) return;
+  if(!RK.list){ el.innerHTML='<p class="hint">読みこみ中…</p>'; return; }
+  if(!RK.list.length){ el.innerHTML='<p class="hint">まだだれも送っていません。各自のスマホで「🧮 チップを数える」から送ってください。</p>'; return; }
+  var sum=RK.list.reduce(function(a,e){return a+e.total;},0);
+  el.innerHTML=RK.list.map(function(e){
+    return '<div class="rkRow'+(e.rank===1?' top':'')+(e.you?' you':'')+'"><div class="no">'+(e.rank===1?'👑':'')+e.rank+'位</div>'
+      +'<div class="nm">'+esc(e.name)+(e.you?'（自分）':'')+'<small>'+rkAgo(e.at)+'</small></div><div class="pt">'+fmt(e.total)+'</div>'
+      +(RK.isHost?'<button onclick="rkDel(\''+e.k+'\')" aria-label="この行を消す">✕</button>':'')+'</div>';
+  }).join('')+'<p class="hint" style="text-align:right">'+RK.list.length+'人　合計 '+fmt(sum)+' 点</p>';
+}
+function rkRender(){
+  var el=$('rkBox'), h='<h2>📊 順位（みんなのチップ）</h2>';
+  if(!S.rk.code){
+    h+='<p class="hint">各自のスマホで手元のチップを数えて送ると、ここに順位が出ます。真ん中に置く端末で部屋を作り、出てきたQRをみんなのスマホで読みます。送られるのは呼び名と合計の点数だけで、12時間たつと自動で消えます。</p>'
+      +'<div class="rowf"><button class="gold" onclick="rkCreate()">順位の部屋をつくる（真ん中の端末で）</button></div>'
+      +'<div class="rowf" style="margin-top:12px"><b>コードで入る</b><input id="rkIn" maxlength="4" placeholder="4文字" style="width:110px;text-transform:uppercase" autocapitalize="characters"><button class="sm" onclick="rkJoin($(\'rkIn\').value)">入る</button></div>';
+  }else{
+    var qr='';
+    if(S.rk.host&&typeof qrcode==='function'){ try{ var q=qrcode(0,'M'); q.addData(rkUrl()); q.make(); qr='<div class="rkQr">'+q.createSvgTag({cellSize:4,margin:2,scalable:true})+'</div>'; }catch(e){} }
+    h+='<div class="rkHead">'+qr+'<div><div class="hint" style="margin:0">'+(S.rk.host?'スマホのカメラでQRを読むか、コードで入ります':'部屋のコード')+'</div><div class="rkCode">'+esc(S.rk.code)+'</div>'
+      +'<div class="rowf" style="margin-top:8px"><button class="ghost sm" onclick="rkPoll()">更新する</button>'
+      +(S.rk.host?'<button class="ghost sm" onclick="rkDel(\'\',true)">全員の点数を消す</button>':'')
+      +'<button class="ghost sm" onclick="rkLeave()">部屋から外れる</button></div></div></div>'
+      +'<div id="rkList"></div>';
+  }
+  if(RK.err) h+='<p class="warnTxt">'+esc(RK.err)+'</p>';
+  el.innerHTML=h; rkList();
+}
+/* 「チップを数える」の下に出す、送るための箱 */
+function rkSendRender(){
+  var el=$('rkSend'); if(!el) return;
+  if(!S.rk.code){ el.innerHTML='<p class="hint" style="margin:0">みんなの順位を出したいときは「📊 順位」で部屋に入ると、ここから合計を送れます。</p>'; return; }
+  var total=chipSum(S.chips), keep=$('rkName')?$('rkName').value:S.rk.name;
+  var changed=S.rk.sentTotal!==null&&S.rk.sentTotal!==total;
+  el.innerHTML='<h2>📊 順位に送る（部屋 '+esc(S.rk.code)+'）</h2>'
+    +'<div class="rowf"><input id="rkName" maxlength="10" placeholder="名前（10文字まで）" value="'+esc(keep||'')+'">'
+    +'<button class="gold" onclick="rkSend()">この合計（'+fmt(total)+'点）を送る</button></div>'
+    +'<p class="hint" style="margin:8px 0 0">'+esc(RK.msg||(S.rk.sentTotal!==null?'前に送ったのは '+fmt(S.rk.sentTotal)+' 点です。':'名前を入れて送ると、真ん中の端末の順位に出ます。'))
+    +(changed?'<br><b style="color:var(--gold)">枚数が変わっています。送り直すと順位が更新されます。</b>':'')+'</p>';
+}
+setInterval(function(){ if(S.rk.code&&S.tab==='rank'&&document.visibilityState==='visible') rkPoll(); },4000);
 
 /* ============================================================
    ➕ コール・レイズ
@@ -700,6 +842,12 @@ if(S.running){ /* 開いたまま閉じた場合も、時計は進んだもの�
 if(S.unitAuto) autoUnit();
 $('rCur').value=S.r.cur; $('rPrev').value=S.r.prev; $('rMine').value=S.r.mine;
 jRender(); pRender(); cRender(); renderSetup(); tRender();
+/* QRから開いたとき（?c=コード）：部屋に入って「チップを数える」を開く */
+(function(){
+  var c=''; try{ c=(new URLSearchParams(location.search).get('c')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4); }catch(e){}
+  if(c.length===4&&c!==S.rk.code){ S.rk.code=c; S.rk.host=''; S.rk.sentAt=0; S.rk.sentTotal=null; S.tab='chips'; save(); }
+  else if(c.length===4){ S.tab='chips'; }
+})();
 tab(S.tab||'judge');
 window.addEventListener('resize',function(){ document.body.classList.toggle('small',S.tab!=='setup'&&window.innerWidth<=720); });
 </script>
