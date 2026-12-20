@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>ポーカー おたすけ（実物チップ用）</title>
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<!--
+  実物のチップとトランプで遊ぶとき用の補助画面（2026-12-20）。
+  ・サーバーとのやりとりなし。この1ファイル＋poker_core.js（役の判定・サイドポットの計算）だけで動く。
+  ・状態（タイマー・名前・枚数）はこの端末の localStorage にだけ保存する。
+  ・チップはゲームの中だけの点数。お金や物と交換しない。
+-->
+<style>
+  :root{ --felt:#0d3321; --felt2:#124a30; --line:#2c6e4a; --gold:#e8c66a; --red:#ff6b6b; --txt:#f2f7f2; --dim:#9fc4ad; }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{min-height:100%;}
+  body{font-family:"Yu Gothic UI","Hiragino Sans",Meiryo,sans-serif;background:var(--felt) url('assets/bg_table.jpg') center/cover fixed;color:var(--txt);touch-action:manipulation;}
+  body::before{content:"";position:fixed;inset:0;background:rgba(6,26,16,.72);z-index:-1;}
+  button{font-family:inherit;font-weight:bold;border:none;border-radius:12px;cursor:pointer;padding:10px 16px;font-size:16px;color:#fff;background:#1d5c3d;box-shadow:0 3px 0 rgba(0,0,0,.4);}
+  button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.4);}
+  button.gold{background:var(--gold);color:#2a1f05;}
+  button.ghost{background:rgba(255,255,255,.1);box-shadow:none;}
+  button.sm{padding:6px 12px;font-size:14px;border-radius:10px;}
+  button:disabled{opacity:.35;}
+  input,select{font-family:inherit;font-size:16px;font-weight:bold;color:var(--txt);background:rgba(255,255,255,.1);border:2px solid var(--line);border-radius:10px;padding:8px 10px;}
+  select option{color:#111;}
+  .wrap{max-width:1100px;margin:0 auto;padding:10px 12px calc(env(safe-area-inset-bottom) + 30px);}
+
+  /* ===== タイマー（いつも上に出す） ===== */
+  #timer{position:sticky;top:0;z-index:20;background:rgba(4,20,12,.94);border-bottom:2px solid var(--line);padding:8px 12px calc(8px);}
+  #timer .in{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:auto 1fr auto;gap:6px 18px;align-items:center;}
+  #tLv{font-size:15px;color:var(--dim);font-weight:bold;}
+  #tLv b{color:var(--gold);font-size:19px;}
+  #tBlind{font-size:44px;font-weight:900;color:var(--gold);line-height:1.05;white-space:nowrap;}
+  #tBlind small{font-size:15px;color:var(--dim);font-weight:bold;margin-right:6px;}
+  #tClock{font-size:64px;font-weight:900;line-height:1;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.02em;}
+  #tClock.warn{color:var(--red);}
+  #tClock.pause{opacity:.55;}
+  #tNext{font-size:14px;color:var(--dim);text-align:center;font-weight:bold;margin-top:2px;}
+  #tBtns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:300px;}
+  #tBtns #bRun{min-width:118px;font-size:18px;}
+  #tNote{grid-column:1/-1;font-size:14px;font-weight:bold;color:#1b1205;background:var(--gold);border-radius:10px;padding:6px 12px;text-align:center;}
+  #tNote.hidden{display:none;}
+  body.small #tBlind{font-size:26px;} body.small #tClock{font-size:34px;} body.small #tNext{display:none;}
+
+  /* ===== タブ ===== */
+  #tabs{display:flex;gap:6px;margin:12px 0 10px;flex-wrap:wrap;}
+  #tabs button{flex:1 1 auto;background:rgba(255,255,255,.1);box-shadow:none;white-space:nowrap;padding:10px 8px;}
+  #tabs button.sel{background:var(--gold);color:#2a1f05;}
+  .pane{display:none;} .pane.on{display:block;}
+  .card{background:rgba(4,20,12,.78);border:2px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;}
+  h2{font-size:18px;color:var(--gold);margin-bottom:8px;}
+  p.hint{font-size:13.5px;color:var(--dim);line-height:1.6;margin-bottom:8px;}
+  .rowf{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .grow{flex:1;}
+
+  /* ===== 勝敗 ===== */
+  .slotRow{display:flex;gap:6px;align-items:center;margin-bottom:7px;flex-wrap:wrap;}
+  .slotRow .who{width:120px;flex:none;}
+  .slotRow .who input{width:100%;padding:6px 8px;font-size:15px;}
+  .slotRow .who b{font-size:15px;}
+  .slot{width:50px;height:66px;border:2px dashed #4b8a66;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:900;background:rgba(255,255,255,.05);cursor:pointer;flex-direction:column;line-height:1.1;flex:none;}
+  .slot.sel{border-color:var(--gold);box-shadow:0 0 10px rgba(232,198,106,.6);}
+  .slot.filled{background:#fff;color:#111;border-style:solid;}
+  .slot.filled.red{color:#c0392b;}
+  .slot small{font-size:10px;color:#7fae92;font-weight:bold;}
+  .slotRow .res{font-size:15px;font-weight:bold;margin-left:4px;}
+  .slotRow.win .res{color:var(--gold);}
+  .slotRow.win .who b,.slotRow.win .who input{color:var(--gold);}
+  #cardGrid{display:grid;grid-template-columns:repeat(13,1fr);gap:4px;margin-top:8px;}
+  #cardGrid button{padding:9px 0;font-size:14px;border-radius:6px;background:#fff;color:#111;box-shadow:none;font-weight:900;}
+  #cardGrid button.red{color:#c0392b;}
+  #cardGrid button:disabled{opacity:.16;}
+  #judgeRes{font-size:20px;font-weight:900;color:var(--gold);min-height:28px;margin:6px 0;}
+
+  /* ===== ポット ===== */
+  table.pt{width:100%;border-collapse:collapse;}
+  table.pt th{font-size:12.5px;color:var(--dim);text-align:left;padding:2px 4px 6px;font-weight:bold;}
+  table.pt td{padding:3px 4px;vertical-align:middle;}
+  table.pt input[type=number]{width:110px;}
+  table.pt input.nm{width:100%;min-width:80px;}
+  table.pt select{padding:8px 6px;}
+  label.ck{display:inline-flex;align-items:center;gap:6px;font-weight:bold;font-size:15px;white-space:nowrap;}
+  label.ck input{width:22px;height:22px;}
+  .potBox{border:2px solid var(--gold);background:rgba(232,198,106,.1);border-radius:12px;padding:9px 12px;margin-top:8px;}
+  .potBox .t{font-size:15px;font-weight:bold;}
+  .potBox .t b{font-size:21px;color:var(--gold);}
+  .potBox .d{font-size:14px;color:var(--dim);margin-top:2px;line-height:1.6;}
+  .potBox .w{font-size:17px;font-weight:900;margin-top:4px;line-height:1.6;}
+  .potBox.back{border-color:var(--line);background:rgba(255,255,255,.05);}
+  #payout{font-size:19px;font-weight:900;line-height:1.8;}
+  #payout b{color:var(--gold);}
+  .warnTxt{color:var(--red);font-weight:bold;font-size:15px;line-height:1.6;}
+
+  /* ===== チップ ===== */
+  .chipRow{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);}
+  .chip{width:46px;height:46px;border-radius:50%;flex:none;border:5px dashed rgba(255,255,255,.85);box-shadow:0 2px 4px rgba(0,0,0,.5), inset 0 0 0 3px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);}
+  .chipRow .nm{width:92px;font-weight:bold;font-size:15px;flex:none;}
+  .chipRow .cnt{width:74px;text-align:center;font-size:20px;}
+  .chipRow button{width:46px;height:46px;padding:0;font-size:24px;flex:none;}
+  .chipRow .sub{margin-left:auto;font-size:17px;font-weight:bold;color:var(--dim);font-variant-numeric:tabular-nums;}
+  #chipTotal{font-size:40px;font-weight:900;color:var(--gold);text-align:right;}
+  #chipTotal small{font-size:15px;color:var(--dim);margin-right:8px;}
+
+  /* ===== レイズ・コール ===== */
+  .fld{display:grid;grid-template-columns:1fr 150px;gap:6px 10px;align-items:center;margin-bottom:8px;}
+  .fld label{font-size:15px;font-weight:bold;line-height:1.4;}
+  .fld label small{display:block;font-size:12.5px;color:var(--dim);font-weight:normal;}
+  .fld input{width:100%;font-size:20px;text-align:right;}
+  .ans{font-size:19px;font-weight:900;line-height:1.9;}
+  .ans b{color:var(--gold);font-size:26px;}
+  #cheat img{width:100%;max-width:620px;display:block;margin:0 auto;border-radius:12px;}
+
+  #flash{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.72);text-align:center;padding:20px;}
+  #flash.on{display:flex;}
+  #flash img{width:min(70vw,520px);}
+  #flash .big{font-size:min(13vw,96px);font-weight:900;color:var(--gold);line-height:1.1;}
+  #flash .sub{font-size:22px;font-weight:bold;margin-top:8px;line-height:1.6;}
+  #flash button{margin-top:18px;font-size:20px;padding:12px 40px;}
+  .foot{font-size:12.5px;color:var(--dim);text-align:center;line-height:1.7;margin-top:14px;}
+  .foot a{color:var(--dim);}
+
+  @media (max-width:720px){
+    #timer .in{grid-template-columns:1fr 1fr;}
+    #tBlind{font-size:30px;} #tClock{font-size:44px;text-align:right;}
+    #tNext{text-align:right;}
+    #tBtns{grid-column:1/-1;max-width:none;justify-content:space-between;}
+    #tBtns button{flex:1;padding:8px 4px;font-size:14px;}
+    #tBtns #bRun{min-width:0;font-size:16px;}
+    #tabs button{font-size:14px;padding:9px 4px;}
+    .slotRow .who{width:100%;}
+    .slot{width:44px;height:58px;font-size:15px;}
+    #cardGrid{gap:3px;} #cardGrid button{font-size:12px;padding:9px 0;}
+    table.pt input[type=number]{width:84px;}
+    .chipRow{gap:6px;} .chipRow .nm{width:58px;font-size:13px;} .chip{width:38px;height:38px;font-size:11px;border-width:4px;} .chipRow .cnt{width:56px;padding:8px 4px;} .chipRow button{width:40px;height:40px;} .chipRow button.p5{display:none;} .chipRow .sub{font-size:14px;}
+    .fld{grid-template-columns:1fr 120px;}
+  }
+</style>
+</head>
+<body>
+
+<div id="timer"><div class="in">
+  <div>
+    <div id="tLv"></div>
+    <div id="tBlind"></div>
+  </div>
+  <div>
+    <div id="tClock">--:--</div>
+    <div id="tNext"></div>
+  </div>
+  <div id="tBtns">
+    <button class="gold" id="bRun" onclick="tToggle()">▶ スタート</button>
+    <button class="ghost sm" onclick="tStep(-1)">◀ 前のレベル</button>
+    <button class="ghost sm" onclick="tStep(1)">次のレベル ▶</button>
+    <button class="ghost sm" onclick="tAdd(60)">＋1分</button>
+    <button class="ghost sm" onclick="tSetup()">⚙ 設定</button>
+  </div>
+  <div id="tNote" class="hidden"></div>
+</div></div>
+
+<div class="wrap">
+  <div id="tabs">
+    <button data-t="judge" onclick="tab('judge')">🏆 どっちが勝ち？</button>
+    <button data-t="pot" onclick="tab('pot')">💰 ポットを分ける</button>
+    <button data-t="chips" onclick="tab('chips')">🧮 チップを数える</button>
+    <button data-t="raise" onclick="tab('raise')">➕ コール・レイズ</button>
+    <button data-t="cheat" onclick="tab('cheat')">📖 役の早見表</button>
+    <button data-t="setup" onclick="tab('setup')">⚙ 設定</button>
+  </div>
+
+  <!-- ===== どっちが勝ち？ ===== -->
+  <div class="pane" id="p_judge">
+    <div class="card">
+      <h2>🏆 どっちが勝ち？</h2>
+      <p class="hint">場の5枚と、勝負に残った人の手札2枚をえらぶと、勝ちと役が出ます。わくをタップ→下のカードをタップ。入れたカードをタップすると消せます。</p>
+      <div class="rowf" style="margin-bottom:8px">
+        <b>勝負に残った人数</b>
+        <button class="sm" onclick="jN(-1)">−</button><b id="jNum" style="font-size:22px;min-width:28px;text-align:center"></b><button class="sm" onclick="jN(1)">＋</button>
+        <span class="grow"></span>
+        <button class="ghost sm" onclick="jClear()">カードを全部消す</button>
+      </div>
+      <div id="jSlots"></div>
+      <div id="judgeRes"></div>
+      <div id="cardGrid"></div>
+      <div class="rowf" style="margin-top:10px">
+        <button class="gold" id="jToPot" onclick="jToPot()" disabled>この結果でポットを分ける →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== ポットを分ける ===== -->
+  <div class="pane" id="p_pot">
+    <div class="card">
+      <h2>💰 ポットを分ける（オールイン・引き分け）</h2>
+      <p class="hint">このハンドで、1人ずつ「合計いくら出したか」を入れます（ブラインドもふくめた、最初から最後までの合計）。途中で降りた人も、出した分を入れて「降りた」に✓。席の順（時計まわり）に上から並べてください。</p>
+      <div class="rowf" style="margin-bottom:8px">
+        <b>人数</b>
+        <button class="sm" onclick="pN(-1)">−</button><b id="pNum" style="font-size:22px;min-width:28px;text-align:center"></b><button class="sm" onclick="pN(1)">＋</button>
+        <span class="grow"></span>
+        <button class="ghost sm" onclick="pClear()">金額と順位を消す</button>
+      </div>
+      <table class="pt"><thead><tr><th>名前</th><th>出した合計</th><th>降りた</th><th>強さの順位</th></tr></thead><tbody id="pRows"></tbody></table>
+      <p class="hint" style="margin-top:8px">順位＝役がいちばん強い人が「1位」。同じ強さ（引き分け）の人には同じ順位を付けます。「🏆どっちが勝ち？」の結果から自動で入れることもできます。</p>
+    </div>
+    <div class="card">
+      <h2>分け方</h2>
+      <div class="rowf" style="margin-bottom:6px">
+        <b>いちばん小さいチップ</b>
+        <select id="pUnit" onchange="S.unit=+this.value;S.unitAuto=false;save();pCalc()"></select>
+        <b style="margin-left:10px">ディーラーボタン</b>
+        <select id="pBtn" onchange="S.btn=+this.value;save();pCalc()"></select>
+      </div>
+      <p class="hint">引き分けで割り切れないときは、いちばん小さいチップの単位で分け、あまりは「ディーラーボタンの左どなりからかぞえて、いちばん近い勝者」に渡します（一般的な大会のきまり）。</p>
+      <div id="pPots"></div>
+    </div>
+    <div class="card">
+      <h2>受け取る合計</h2>
+      <div id="payout"></div>
+    </div>
+  </div>
+
+  <!-- ===== チップを数える ===== -->
+  <div class="pane" id="p_chips">
+    <div class="card">
+      <h2>🧮 チップを数える</h2>
+      <p class="hint">色ごとの枚数を入れると、合計の点数が出ます。数字をタップして直接入れることもできます。</p>
+      <div id="chipRows"></div>
+      <div class="rowf" style="margin-top:10px">
+        <button class="ghost sm" onclick="cClear()">0にもどす</button>
+        <span class="grow"></span>
+        <div id="chipTotal"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== コール・レイズ ===== -->
+  <div class="pane" id="p_raise">
+    <div class="card">
+      <h2>➕ コールにあといくら？ レイズは最低いくら？</h2>
+      <p class="hint">金額はどれも「このラウンド（プリフロップ・フロップなど、いまの1周）で出した合計」です。前のラウンドの分はふくめません。</p>
+      <div class="fld"><label>① いま、いちばん多く出している人の額<small>だれも賭けていなければ 0。プリフロップで上げた人がいなければビッグブラインドの額</small></label><input type="number" inputmode="numeric" id="rCur" oninput="rCalc()"></div>
+      <div class="fld"><label>② その1つ前の額<small>①の人が上げる前の、いちばん多い額。最初のベットなら 0</small></label><input type="number" inputmode="numeric" id="rPrev" oninput="rCalc()"></div>
+      <div class="fld"><label>③ 自分がこのラウンドですでに出した額<small>まだ出していなければ 0。ブラインドを出していればその額</small></label><input type="number" inputmode="numeric" id="rMine" oninput="rCalc()"></div>
+      <div class="rowf" style="margin-bottom:8px"><button class="ghost sm" onclick="rPreset()">プリフロップの最初にもどす（①＝ビッグブラインド）</button><button class="ghost sm" onclick="rZero()">全部 0 に</button></div>
+      <div class="ans" id="rAns"></div>
+    </div>
+    <div class="card">
+      <p class="hint" style="margin:0">きまり：レイズは「直前に上がった幅」以上を上乗せします。例）100 に対して 300 にレイズ（幅200）→ 次のレイズは 500 以上。持ち点が足りない人のオールインは、最低額に届かなくても出せます（その場合、すでに動いた人はもう一度レイズできません）。</p>
+    </div>
+  </div>
+
+  <!-- ===== 早見表 ===== -->
+  <div class="pane" id="p_cheat">
+    <div class="card" id="cheat"><h2>📖 役の早見表</h2><img src="assets/cheatsheet.webp" alt="初心者向けポーカー早見表（役の強さ・アクション）" loading="lazy"></div>
+  </div>
+
+  <!-- ===== 設定 ===== -->
+  <div class="pane" id="p_setup">
+    <div class="card">
+      <h2>⚙ ブラインドの設定</h2>
+      <div class="rowf" style="margin-bottom:10px">
+        <b>1レベルの長さ</b>
+        <button class="sm" data-iv="10" onclick="setIv(10)">10分（2〜4人）</button>
+        <button class="sm" data-iv="15" onclick="setIv(15)">15分（5人以上・2卓）</button>
+        <button class="sm" data-iv="20" onclick="setIv(20)">20分（ゆっくり）</button>
+      </div>
+      <table class="pt" id="lvTable"></table>
+      <p class="hint" style="margin-top:8px">時間が来たら、ブラインドは「次のハンドから」上げます。「回収」＝そのチップはもう使わないので、大きいチップに両替して箱に戻します（端数は切り上げ）。</p>
+      <div class="rowf" style="margin-top:6px">
+        <label class="ck"><input type="checkbox" id="sndOn" onchange="S.snd=this.checked;save()">合図の音を鳴らす</label>
+        <button class="ghost sm" onclick="beepTest()">音をためす</button>
+        <span class="grow"></span>
+        <button class="ghost sm" onclick="tReset()">タイマーを最初にもどす</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">チップはゲームの中だけの点数です。お金や物と交換しません。<br>
+    <a href="./">← 画面の中のチップで遊ぶ（ポーカーチップテーブル）</a></div>
+</div>
+
+<div id="flash">
+  <img src="assets/fx_blindup.webp" alt="">
+  <div class="big" id="flBig"></div>
+  <div class="sub" id="flSub"></div>
+  <button class="gold" onclick="flashOff()">OK</button>
+</div>
+
+<script src="poker_core.js"></script>
+<script>
+/* ============================================================
+   ポーカー おたすけ（実物チップ用）
+   役の判定（best7・cmpScore・handName）とサイドポット（buildPots）は poker_core.js をそのまま使う
+   ============================================================ */
+var $=function(id){return document.getElementById(id);};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function fmt(n){return Number(n||0).toLocaleString('ja-JP');}
+
+/* ブラインド表（チップ配分表.html と同じ） */
+var LEVELS=[
+  {sb:10,bb:20,note:''},{sb:20,bb:40,note:''},{sb:30,bb:60,note:''},
+  {sb:50,bb:100,note:'10 のチップを回収',unit:50},{sb:100,bb:200,note:'50 のチップを回収',unit:100},
+  {sb:200,bb:400,note:''},{sb:300,bb:600,note:''},
+  {sb:500,bb:1000,note:'100 のチップを回収',unit:500},{sb:1000,bb:2000,note:''}
+];
+/* 実物のチップ（2026-12-20 本人：1000黄・500紫・100黒・50水色・25緑・10青・5赤・1グレー） */
+var CHIPS=[
+  {v:1000,name:'黄',c:'#e9c21a'},{v:500,name:'むらさき',c:'#7d4bb8'},{v:100,name:'黒',c:'#22252b'},{v:50,name:'水色',c:'#3bb7e6'},
+  {v:25,name:'緑',c:'#2e9e55'},{v:10,name:'青',c:'#2456c9'},{v:5,name:'赤',c:'#d23a3a'},{v:1,name:'グレー',c:'#8b9098'}
+];
+var UNITS=[1,5,10,25,50,100,500,1000];
+var SUITS=['♣','♦','♥','♠'], SUIT_RED=[0,1,1,0];
+var RANKS=[14,13,12,11,10,9,8,7,6,5,4,3,2];
+var RJ={14:'A',13:'K',12:'Q',11:'J',10:'10',9:'9',8:'8',7:'7',6:'6',5:'5',4:'4',3:'3',2:'2'};
+var LSK='poker_real_v1';
+
+/* ---------- 状態 ---------- */
+var S={ tab:'judge', iv:15, running:false, startAt:0, elapsed:0, snd:true,
+        names:['A','B'], jn:2, board:[null,null,null,null,null], holes:[[null,null],[null,null]],
+        pn:3, pnames:['A','B','C'], cont:['','',''], fold:[false,false,false], rank:[0,0,0],
+        unit:10, unitAuto:true, btn:0, chips:{}, r:{cur:'',prev:'',mine:''} };
+try{ var sv=JSON.parse(localStorage.getItem(LSK)||'null'); if(sv&&typeof sv==='object'){ for(var k in sv) S[k]=sv[k]; } }catch(e){}
+function save(){ try{ localStorage.setItem(LSK,JSON.stringify(S)); }catch(e){} }
+
+/* ============================================================
+   タイマー
+   ============================================================ */
+function ivMs(){ return S.iv*60000; }
+function elapsedNow(){ return S.elapsed+(S.running?Date.now()-S.startAt:0); }
+function levelAt(ms){ return Math.min(LEVELS.length-1,Math.floor(ms/ivMs())); }
+var lastLv=-1, warned=-1, wakeLock=null, actx=null;
+
+function beep(f,d,delay,type){
+  if(!S.snd) return;
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    if(actx.state==='suspended') actx.resume();
+    var o=actx.createOscillator(), g=actx.createGain(), t=actx.currentTime+(delay||0);
+    o.type=type||'sine'; o.frequency.value=f; o.connect(g); g.connect(actx.destination);
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.35,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+    o.start(t); o.stop(t+d+0.05);
+  }catch(e){}
+}
+function beepTest(){ var keep=S.snd; S.snd=true; beep(880,.25); beep(880,.25,.35); beep(1175,.6,.7); S.snd=keep; }
+function reqWake(){ try{ if(navigator.wakeLock&&S.running&&document.visibilityState==='visible') navigator.wakeLock.request('screen').then(function(w){wakeLock=w;}).catch(function(){}); }catch(e){} }
+document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') reqWake(); });
+
+function tToggle(){
+  if(S.running){ S.elapsed=elapsedNow(); S.running=false; try{ if(wakeLock) wakeLock.release(); }catch(e){} }
+  else{ S.startAt=Date.now(); S.running=true; beep(660,.12); reqWake(); }
+  save(); tRender();
+}
+function tStep(d){
+  var lv=levelAt(elapsedNow())+d;
+  if(lv<0||lv>LEVELS.length-1) return;
+  S.elapsed=lv*ivMs(); S.startAt=Date.now(); lastLv=lv; warned=-1;
+  if(d>0) announce(lv,true);
+  save(); tRender();
+}
+function tAdd(sec){
+  /* いまのレベルを sec 秒のばす（＝たった時間を戻す。レベルの頭より前には戻さない） */
+  var e=elapsedNow(), lv=levelAt(e);
+  S.elapsed=Math.max(lv*ivMs(),e-sec*1000); S.startAt=Date.now(); warned=-1;
+  save(); tRender();
+}
+function tReset(){
+  if(!confirm('タイマーをレベル1の最初にもどします。よいですか？')) return;
+  S.running=false; S.elapsed=0; S.startAt=0; lastLv=0; warned=-1; S.unitAuto=true;
+  save(); tRender(); renderSetup();
+}
+function tSetup(){ tab('setup'); window.scrollTo(0,0); }
+function setIv(m){
+  /* 長さを変えても、いまのレベルと「レベルの中で進んだ割合」は保つ */
+  var e=elapsedNow(), lv=levelAt(e), frac=(e-lv*ivMs())/ivMs();
+  S.iv=m; S.elapsed=lv*ivMs()+Math.min(0.999,frac)*ivMs(); S.startAt=Date.now(); warned=-1;
+  save(); tRender(); renderSetup();
+}
+function announce(lv,manual){
+  var L=LEVELS[lv];
+  $('flBig').textContent=fmt(L.sb)+' / '+fmt(L.bb);
+  $('flSub').innerHTML='レベル'+(lv+1)+'<br>次のハンドから、このブラインドです'+(L.note?'<br>🧹 '+esc(L.note):'');
+  $('flash').classList.add('on');
+  beep(880,.25); beep(880,.25,.35); beep(1175,.7,.7);
+  clearTimeout(announce.t); announce.t=setTimeout(flashOff,manual?4000:12000);
+  if(S.unitAuto) autoUnit();
+}
+function flashOff(){ $('flash').classList.remove('on'); }
+function autoUnit(){
+  var lv=levelAt(elapsedNow()), u=10;
+  for(var i=0;i<=lv;i++) if(LEVELS[i].unit) u=LEVELS[i].unit;
+  S.unit=u; if($('pUnit')) $('pUnit').value=u;
+}
+function tRender(){
+  var e=elapsedNow(), lv=levelAt(e), L=LEVELS[lv], last=lv===LEVELS.length-1;
+  var remain=last?0:Math.max(0,(lv+1)*ivMs()-e);
+  if(lastLv<0) lastLv=lv;
+  if(lv>lastLv){ lastLv=lv; warned=-1; if(S.running) announce(lv,false); }
+  if(S.running&&!last&&remain<=60000&&remain>0&&warned!==lv){ warned=lv; beep(660,.2); beep(660,.2,.3); }
+  $('tLv').innerHTML='レベル <b>'+(lv+1)+'</b> ／ '+LEVELS.length+'　（'+S.iv+'分ごと）';
+  $('tBlind').innerHTML='<small>ブラインド</small>'+fmt(L.sb)+' / '+fmt(L.bb);
+  var s=Math.ceil(remain/1000), mm=Math.floor(s/60), ss=s%60;
+  $('tClock').textContent=last?'最終':(mm+':'+(ss<10?'0':'')+ss);
+  $('tClock').className=(S.running?'':'pause')+((!last&&remain<=60000&&S.running)?' warn':'');
+  var N=LEVELS[lv+1];
+  $('tNext').textContent=last?'これ以上は上がりません':('次：'+fmt(N.sb)+' / '+fmt(N.bb)+(N.note?'（'+N.note+'）':''));
+  $('bRun').textContent=S.running?'⏸ 止める':(e>0?'▶ 再開':'▶ スタート');
+  var nt=$('tNote');
+  if(L.note){ nt.textContent='🧹 このレベルで：'+L.note+'（大きいチップに両替して箱へ）'; nt.classList.remove('hidden'); } else nt.classList.add('hidden');
+  document.title=(last?'最終':(mm+':'+(ss<10?'0':'')+ss))+'｜'+L.sb+'/'+L.bb;
+}
+setInterval(function(){ tRender(); if(S.running&&(Date.now()%15000)<500) save(); },500);
+
+/* ============================================================
+   タブ
+   ============================================================ */
+function tab(t){
+  S.tab=t; save();
+  document.querySelectorAll('.pane').forEach(function(p){ p.classList.toggle('on',p.id==='p_'+t); });
+  document.querySelectorAll('#tabs button').forEach(function(b){ b.classList.toggle('sel',b.getAttribute('data-t')===t); });
+  /* タイマー以外を使っている間は、上のタイマーを小さくする（止めない） */
+  document.body.classList.toggle('small',t!=='setup'&&window.innerWidth<=720);
+  if(t==='pot') pRender();
+  if(t==='raise') rCalc();
+}
+
+/* ============================================================
+   🏆 どっちが勝ち？
+   ============================================================ */
+var jSel=0, jResult=null;
+function jFix(){
+  S.jn=Math.max(2,Math.min(10,S.jn|0));
+  while(S.names.length<S.jn) S.names.push('ABCDEFGHIJ'[S.names.length]);
+  while(S.holes.length<S.jn) S.holes.push([null,null]);
+}
+function jSlotsList(){
+  var a=[]; for(var b=0;b<5;b++) a.push({k:'b',i:b});
+  for(var p=0;p<S.jn;p++){ a.push({k:'h',p:p,i:0}); a.push({k:'h',p:p,i:1}); }
+  return a;
+}
+function jGet(sl){ return sl.k==='b'?S.board[sl.i]:S.holes[sl.p][sl.i]; }
+function jSet(sl,c){ if(sl.k==='b') S.board[sl.i]=c; else S.holes[sl.p][sl.i]=c; }
+function jN(d){ S.jn+=d; jFix(); save(); jRender(); }
+function jClear(){ S.board=[null,null,null,null,null]; S.holes=S.holes.map(function(){return [null,null];}); jSel=0; save(); jRender(); }
+function jTapSlot(i){ var sl=jSlotsList()[i]; if(jGet(sl)) jSet(sl,null); jSel=i; save(); jRender(); }
+function jTapCard(r,s){
+  var L=jSlotsList(); if(jSel<0||jSel>=L.length) return;
+  jSet(L[jSel],{r:r,s:s});
+  jSel=L.findIndex(function(sl){ return !jGet(sl); });
+  save(); jRender();
+}
+function jName(p,v){ S.names[p]=v.slice(0,8); save(); jJudge(); }
+function cardHtml(c,label){ return c?('<span>'+SUITS[c.s]+'</span><span>'+RJ[c.r]+'</span>'):'<small>'+label+'</small>'; }
+function jJudge(){
+  /* 場の5枚がそろい、手札2枚がそろった人が2人以上いれば判定する */
+  jResult=null;
+  var out={ready:false,rows:{}};
+  if(S.board.every(Boolean)){
+    var done=[]; for(var p=0;p<S.jn;p++) if(S.holes[p][0]&&S.holes[p][1]) done.push(p);
+    if(done.length>=2&&done.length===S.jn){
+      var sc={}; done.forEach(function(p){ sc[p]=best7(S.board.concat(S.holes[p])); });
+      var order=done.slice().sort(function(a,b){ return cmpScore(sc[b],sc[a]); });
+      var rank={}, r=0;
+      order.forEach(function(p,i){ if(i===0||cmpScore(sc[p],sc[order[i-1]])!==0) r=i+1; rank[p]=r; });
+      jResult={rank:rank,score:sc,order:order};
+      out.ready=true;
+    }
+  }
+  var el=$('judgeRes');
+  if(!jResult){
+    var need=jSlotsList().filter(function(sl){return !jGet(sl);}).length;
+    el.textContent=need?('あと '+need+' 枚 えらんでください'):'';
+    el.style.color='var(--dim)'; el.style.fontSize='15px';
+  }else{
+    var ws=jResult.order.filter(function(p){return jResult.rank[p]===1;});
+    el.style.color=''; el.style.fontSize='';
+    el.textContent=ws.length>1?('🤝 引き分け：'+ws.map(function(p){return S.names[p];}).join(' と ')+'（'+handName(jResult.score[ws[0]])+'）→ ポットを割ります')
+                              :('🏆 '+S.names[ws[0]]+' の勝ち！（'+handName(jResult.score[ws[0]])+'）');
+  }
+  for(var q=0;q<S.jn;q++){
+    var row=$('jr'+q), res=$('jres'+q); if(!row) continue;
+    row.classList.toggle('win',!!jResult&&jResult.rank[q]===1);
+    res.textContent=jResult?(jResult.rank[q]+'位　'+handName(jResult.score[q])):'';
+  }
+  $('jToPot').disabled=!jResult;
+}
+function jRender(){
+  jFix();
+  $('jNum').textContent=S.jn;
+  var L=jSlotsList(), h='<div class="slotRow"><div class="who"><b>場のカード</b></div>';
+  var lab=['フロップ','フロップ','フロップ','ターン','リバー'];
+  for(var i=0;i<5;i++){ var c=S.board[i]; h+='<div class="slot'+(i===jSel?' sel':'')+(c?' filled'+(SUIT_RED[c.s]?' red':''):'')+'" onclick="jTapSlot('+i+')">'+cardHtml(c,lab[i])+'</div>'; }
+  h+='</div>';
+  for(var p=0;p<S.jn;p++){
+    h+='<div class="slotRow" id="jr'+p+'"><div class="who"><input value="'+esc(S.names[p])+'" maxlength="8" oninput="jName('+p+',this.value)" aria-label="名前"></div>';
+    for(var j=0;j<2;j++){ var idx=5+p*2+j, c2=S.holes[p][j]; h+='<div class="slot'+(idx===jSel?' sel':'')+(c2?' filled'+(SUIT_RED[c2.s]?' red':''):'')+'" onclick="jTapSlot('+idx+')">'+cardHtml(c2,(j+1)+'枚目')+'</div>'; }
+    h+='<span class="res" id="jres'+p+'"></span></div>';
+  }
+  $('jSlots').innerHTML=h;
+  var used={}; L.forEach(function(sl){ var c=jGet(sl); if(c) used[c.r+'-'+c.s]=1; });
+  var g='';
+  [3,2,1,0].forEach(function(s){
+    RANKS.forEach(function(r){ g+='<button class="'+(SUIT_RED[s]?'red':'')+'"'+(used[r+'-'+s]?' disabled':'')+' onclick="jTapCard('+r+','+s+')">'+SUITS[s]+RJ[r]+'</button>'; });
+  });
+  $('cardGrid').innerHTML=g;
+  jJudge();
+}
+function jToPot(){
+  if(!jResult) return;
+  /* 勝負に残った人を、名前でポットの表に写す（いない人は行を足す） */
+  for(var p=0;p<S.jn;p++){
+    var nm=S.names[p], at=S.pnames.slice(0,S.pn).indexOf(nm);
+    if(at<0){ if(S.pn<10){ at=S.pn; S.pn++; pFix(); S.pnames[at]=nm; S.cont[at]=''; S.fold[at]=false; } else continue; }
+    S.rank[at]=jResult.rank[p]; S.fold[at]=false;
+  }
+  save(); tab('pot'); window.scrollTo(0,0);
+}
+
+/* ============================================================
+   💰 ポットを分ける
+   ============================================================ */
+function pFix(){
+  S.pn=Math.max(2,Math.min(10,S.pn|0));
+  while(S.pnames.length<S.pn) S.pnames.push('ABCDEFGHIJ'[S.pnames.length]);
+  while(S.cont.length<S.pn) S.cont.push('');
+  while(S.fold.length<S.pn) S.fold.push(false);
+  while(S.rank.length<S.pn) S.rank.push(0);
+  if(S.btn>=S.pn) S.btn=0;
+}
+function pN(d){ S.pn+=d; pFix(); save(); pRender(); }
+function pClear(){ for(var i=0;i<S.pn;i++){ S.cont[i]=''; S.fold[i]=false; S.rank[i]=0; } save(); pRender(); }
+function pSet(k,i,v){ S[k][i]=v; save(); if(k==='pnames') pBtnOpts(); pCalc(); if(k==='fold') pRender(); }
+function pBtnOpts(){
+  var h=''; for(var i=0;i<S.pn;i++) h+='<option value="'+i+'"'+(i===S.btn?' selected':'')+'>'+esc(S.pnames[i]||('席'+(i+1)))+'</option>';
+  $('pBtn').innerHTML=h;
+}
+function pRender(){
+  pFix();
+  $('pNum').textContent=S.pn;
+  var h='';
+  for(var i=0;i<S.pn;i++){
+    var ro='<option value="0">—</option>'; for(var r=1;r<=S.pn;r++) ro+='<option value="'+r+'"'+(S.rank[i]===r?' selected':'')+'>'+r+'位</option>';
+    h+='<tr><td><input class="nm" value="'+esc(S.pnames[i])+'" maxlength="8" oninput="pSet(\'pnames\','+i+',this.value)" aria-label="名前"></td>'
+      +'<td><input type="number" inputmode="numeric" min="0" value="'+esc(S.cont[i])+'" oninput="pSet(\'cont\','+i+',this.value)" aria-label="出した合計"></td>'
+      +'<td><label class="ck"><input type="checkbox"'+(S.fold[i]?' checked':'')+' onchange="pSet(\'fold\','+i+',this.checked)">降りた</label></td>'
+      +'<td><select'+(S.fold[i]?' disabled':'')+' onchange="pSet(\'rank\','+i+',+this.value)" aria-label="順位">'+ro+'</select></td></tr>';
+  }
+  $('pRows').innerHTML=h;
+  $('pUnit').innerHTML=UNITS.map(function(u){ return '<option value="'+u+'"'+(u===S.unit?' selected':'')+'>'+fmt(u)+'</option>'; }).join('');
+  pBtnOpts();
+  pCalc();
+}
+/* 計算の本体（テストからも呼ぶ）。
+   players=[{name,cont,fold,rank}]（席順）, unit=いちばん小さいチップ, btn=ボタンの席
+   → {pots:[{amount,elig,winners,shares,back,need}], pay:[...], total, warn} */
+function potCalc(players,unit,btn){
+  var n=players.length;
+  var T={players:players.map(function(p){ return {cont:Math.max(0,Math.floor(+p.cont||0)),inHand:true,folded:!!p.fold}; })};
+  var total=T.players.reduce(function(a,p){return a+p.cont;},0);
+  var live=T.players.map(function(p,i){return i;}).filter(function(i){return !T.players[i].folded&&T.players[i].cont>0;});
+  var res={pots:[],pay:players.map(function(){return 0;}),total:total,warn:''};
+  if(total<=0) return res;
+  if(!live.length){ res.warn='全員が「降りた」になっています。残った人の✓を外してください。'; return res; }
+  /* 席順：ボタンの左どなりから時計まわり */
+  var order=[]; for(var k=1;k<=n;k++) order.push((btn+k)%n);
+  var raw=buildPots(T);
+  raw.forEach(function(pot){
+    var P={amount:pot.amount,elig:pot.elig.slice(),winners:[],shares:{},back:false,need:false};
+    if(P.elig.length===1){
+      /* 取れる人が1人だけ。うち「だれもコールしていない分」（ほかの全員より多く出した分）は、ただ戻すだけ。
+         残りは、降りた人が出していた分＝その1人が勝負なしで取る */
+      var me=P.elig[0], oMax=0;
+      T.players.forEach(function(p,i){ if(i!==me) oMax=Math.max(oMax,p.cont); });
+      P.uncalled=Math.min(P.amount,Math.max(0,T.players[me].cont-oMax));
+      P.back=(P.uncalled===P.amount); P.sole=true;
+      P.winners=[me]; P.shares[me]=P.amount;
+    }else{
+      var unr=P.elig.filter(function(i){return !(players[i].rank>0);});
+      if(unr.length){ P.need=true; }
+      else{
+        var best=Math.min.apply(null,P.elig.map(function(i){return players[i].rank;}));
+        P.winners=P.elig.filter(function(i){return players[i].rank===best;});
+        var w=P.winners.length, u=Math.max(1,unit|0);
+        var share=Math.floor(P.amount/w/u)*u, rem=P.amount-share*w;
+        P.winners.forEach(function(i){P.shares[i]=share;});
+        /* あまりは、ボタンの左どなりに近い勝者から、いちばん小さいチップ1枚ずつ */
+        var seq=order.filter(function(i){return P.winners.indexOf(i)>=0;}), j=0;
+        while(rem>0){ var g=Math.min(u,rem); P.shares[seq[j%seq.length]]+=g; rem-=g; j++; }
+        P.odd=P.amount-share*w;
+        P.oddTo=P.odd>0?seq.slice(0,Math.min(seq.length,Math.ceil(P.odd/u))):[];
+      }
+    }
+    Object.keys(P.shares).forEach(function(i){ res.pay[i]+=P.shares[i]; });
+    res.pots.push(P);
+  });
+  return res;
+}
+function pCalc(){
+  pFix();
+  var players=[]; for(var i=0;i<S.pn;i++) players.push({name:S.pnames[i]||('席'+(i+1)),cont:S.cont[i],fold:S.fold[i],rank:S.fold[i]?0:S.rank[i]});
+  var R=potCalc(players,S.unit,S.btn), nm=function(i){return esc(players[i].name);};
+  if(R.total<=0){ $('pPots').innerHTML='<p class="hint">上の表に、出した合計を入れてください。</p>'; $('payout').innerHTML=''; return; }
+  if(R.warn){ $('pPots').innerHTML='<p class="warnTxt">'+R.warn+'</p>'; $('payout').innerHTML=''; return; }
+  var h='', num=0, anyNeed=false;
+  R.pots.forEach(function(P){
+    if(P.back){
+      h+='<div class="potBox back"><div class="t">戻す分　<b>'+fmt(P.amount)+'</b></div><div class="d">だれもコールできなかった分です。そのまま '+nm(P.elig[0])+' に戻します。</div></div>';
+      return;
+    }
+    num++;
+    var title=(R.pots.filter(function(x){return !x.back;}).length>1)?(num===1?'メインポット':'サイドポット'+(num-1)):'ポット';
+    h+='<div class="potBox"><div class="t">'+title+'　<b>'+fmt(P.amount)+'</b></div><div class="d">取れる人：'+P.elig.map(nm).join('・')+'</div>';
+    if(P.sole){ h+='<div class="w">🏆 '+nm(P.winners[0])+' が '+fmt(P.amount)+'</div><div class="d">ほかの人は降りたか、ここまで出していないので、勝負なしで受け取ります。'+(P.uncalled>0?'（うち '+fmt(P.uncalled)+' は、だれもコールしていない分＝自分のチップが戻るだけ）':'')+'</div>'; }
+    else if(P.need){ anyNeed=true; h+='<div class="warnTxt">この人たちの「強さの順位」を入れてください</div>'; }
+    else if(P.winners.length===1){ h+='<div class="w">🏆 '+nm(P.winners[0])+' が '+fmt(P.amount)+'</div>'; }
+    else{
+      h+='<div class="w">🤝 引き分け：'+P.winners.map(function(i){return nm(i)+' '+fmt(P.shares[i]);}).join('　／　')+'</div>';
+      if(P.odd>0) h+='<div class="d">割り切れないあまり '+fmt(P.odd)+' は、ボタンの左どなりに近い '+P.oddTo.map(nm).join('・')+' へ。</div>';
+    }
+    h+='</div>';
+  });
+  $('pPots').innerHTML=h;
+  var sum=R.pay.reduce(function(a,b){return a+b;},0), ph='';
+  players.forEach(function(p,i){ if(R.pay[i]>0) ph+='<div>'+esc(p.name)+'：<b>'+fmt(R.pay[i])+'</b></div>'; });
+  if(anyNeed) ph+='<div class="warnTxt">まだ順位が入っていないポットがあります（合計 '+fmt(R.total)+' のうち '+fmt(sum)+' まで決定）</div>';
+  else ph+='<div style="font-size:14px;color:var(--dim)">合計 '+fmt(sum)+'（場に出た合計 '+fmt(R.total)+' と同じ）</div>';
+  $('payout').innerHTML=ph;
+}
+
+/* ============================================================
+   🧮 チップを数える
+   ============================================================ */
+function cRender(){
+  var h='';
+  CHIPS.forEach(function(c){
+    var n=S.chips[c.v]|0;
+    h+='<div class="chipRow"><div class="chip" style="background:'+c.c+'">'+c.v+'</div><div class="nm">'+c.name+'<br>'+fmt(c.v)+'点</div>'
+      +'<button onclick="cAdd('+c.v+',-1)" aria-label="へらす">−</button>'
+      +'<input class="cnt" type="number" inputmode="numeric" min="0" value="'+(n||'')+'" placeholder="0" oninput="cSet('+c.v+',this.value)" aria-label="'+c.name+'の枚数">'
+      +'<button onclick="cAdd('+c.v+',1)" aria-label="ふやす">＋</button>'
+      +'<button class="ghost p5" style="width:auto;padding:0 10px;font-size:15px" onclick="cAdd('+c.v+',5)">＋5</button>'
+      +'<span class="sub" id="cs'+c.v+'"></span></div>';
+  });
+  $('chipRows').innerHTML=h; cTotal();
+}
+function chipSum(counts){ return CHIPS.reduce(function(a,c){ return a+c.v*(Math.max(0,counts[c.v]|0)); },0); }
+function cTotal(){
+  CHIPS.forEach(function(c){ var n=S.chips[c.v]|0; $('cs'+c.v).textContent=n?fmt(n*c.v):''; });
+  var cnt=CHIPS.reduce(function(a,c){return a+(S.chips[c.v]|0);},0);
+  $('chipTotal').innerHTML='<small>'+cnt+'枚で</small>'+fmt(chipSum(S.chips))+' 点';
+}
+function cAdd(v,d){ S.chips[v]=Math.max(0,(S.chips[v]|0)+d); save(); cRender(); }
+function cSet(v,x){ S.chips[v]=Math.max(0,Math.floor(+x||0)); save(); cTotal(); }
+function cClear(){ S.chips={}; save(); cRender(); }
+
+/* ============================================================
+   ➕ コール・レイズ
+   ============================================================ */
+/* cur=いまの最高額, prev=その1つ前の額, mine=自分が出した額, bb=ビッグブラインド
+   → {call, minTo, minAdd, bet} */
+function raiseCalc(cur,prev,mine,bb){
+  cur=Math.max(0,+cur||0); prev=Math.max(0,+prev||0); mine=Math.max(0,+mine||0);
+  if(cur<=0) return {bet:true,call:0,minTo:bb,minAdd:Math.max(0,bb-mine)};
+  var step=Math.max(cur-prev,bb), minTo=cur+step;
+  return {bet:false,call:Math.max(0,cur-mine),minTo:minTo,minAdd:Math.max(0,minTo-mine),step:step};
+}
+function curBB(){ return LEVELS[levelAt(elapsedNow())].bb; }
+function rCalc(){
+  S.r={cur:$('rCur').value,prev:$('rPrev').value,mine:$('rMine').value}; save();
+  var bb=curBB(), cur=+S.r.cur||0, prev=+S.r.prev||0, mine=+S.r.mine||0, el=$('rAns');
+  if(prev>cur&&cur>0){ el.innerHTML='<span class="warnTxt">②は①より小さい額にしてください（①が、いまいちばん多い額です）。</span>'; return; }
+  if(mine>cur&&cur>0){ el.innerHTML='<span class="warnTxt">③が①より大きくなっています。①には、いまいちばん多く出している人の額を入れてください。</span>'; return; }
+  var R=raiseCalc(cur,prev,mine,bb);
+  if(R.bet){ el.innerHTML='まだだれも賭けていません。<br>チェックできます。賭けるなら 最低 <b>'+fmt(R.minTo)+'</b>（ビッグブラインドの額）から。'; return; }
+  el.innerHTML='コール：あと <b>'+fmt(R.call)+'</b> 出す'+(R.call===0?'（もう同じ額を出しています）':'')
+    +'<br>レイズ：合計 <b>'+fmt(R.minTo)+'</b> 以上にする（あと '+fmt(R.minAdd)+' 以上出す）'
+    +'<br><span style="font-size:14px;color:var(--dim);font-weight:bold">直前に上がった幅は '+fmt(R.step)+'。いまのビッグブラインドは '+fmt(bb)+'。</span>';
+}
+function rPreset(){ $('rCur').value=curBB(); $('rPrev').value=0; $('rMine').value=0; rCalc(); }
+function rZero(){ $('rCur').value=0; $('rPrev').value=0; $('rMine').value=0; rCalc(); }
+
+/* ============================================================
+   ⚙ 設定
+   ============================================================ */
+function renderSetup(){
+  document.querySelectorAll('[data-iv]').forEach(function(b){ b.classList.toggle('gold',+b.getAttribute('data-iv')===S.iv); });
+  var lv=levelAt(elapsedNow());
+  var h='<thead><tr><th>レベル</th><th>スモール</th><th>ビッグ</th><th>始めてから</th><th>チップの片付け</th></tr></thead><tbody>';
+  LEVELS.forEach(function(L,i){
+    var m=i*S.iv, t=i===0?'開始':((m>=60?Math.floor(m/60)+'時間':'')+(m%60?(m%60)+'分':''));
+    h+='<tr style="'+(i===lv?'color:var(--gold);font-weight:900':'')+'"><td>'+(i+1)+(i===lv?' ◀いま':'')+'</td><td>'+fmt(L.sb)+'</td><td>'+fmt(L.bb)+'</td><td>'+t+'</td><td>'+(L.note||'')+'</td></tr>';
+  });
+  $('lvTable').innerHTML=h+'</tbody>';
+  $('sndOn').checked=!!S.snd;
+}
+
+/* ---------- 起動 ---------- */
+if(S.running){ /* 開いたまま閉じた場合も、時計は進んだものとして続ける */ lastLv=levelAt(elapsedNow()); }
+if(S.unitAuto) autoUnit();
+$('rCur').value=S.r.cur; $('rPrev').value=S.r.prev; $('rMine').value=S.r.mine;
+jRender(); pRender(); cRender(); renderSetup(); tRender();
+tab(S.tab||'judge');
+window.addEventListener('resize',function(){ document.body.classList.toggle('small',S.tab!=='setup'&&window.innerWidth<=720); });
+</script>
+</body>
+</html>
