@@ -130,6 +130,14 @@
   #rkName{width:100%;max-width:260px;}
   @media (max-width:720px){ .rkRow .no{font-size:19px;width:62px;} .rkRow{gap:8px;padding:8px 6px;} .rkRow .nm{font-size:18px;} .rkRow .pt{font-size:22px;} .rkCode{font-size:30px;} .rkQr{width:120px;height:120px;} }
 
+  /* ===== 設定（遊び方・最初の持ち点） ===== */
+  #modeBtns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+  #stackBox{margin:0 0 12px;}
+  #stackBox .t b{font-size:26px;}
+  .stk{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 4px;}
+  .stk span.one{display:inline-flex;align-items:center;gap:5px;font-size:17px;font-weight:900;white-space:nowrap;}
+  .stk .chip{width:34px;height:34px;font-size:10px;border-width:3px;}
+
   /* ===== レイズ・コール ===== */
   .fld{display:grid;grid-template-columns:1fr 150px;gap:6px 10px;align-items:center;margin-bottom:8px;}
   .fld label{font-size:15px;font-weight:bold;line-height:1.4;}
@@ -184,6 +192,8 @@
     .rkHead{margin-bottom:6px;} .rkQr{width:112px;height:112px;} .rkCode{font-size:34px;}
     #cheat img{max-height:calc(100vh - 185px);width:auto;max-width:100%;}
     #lvTable td{padding:1px 4px;font-size:15px;}
+    #setCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px;align-items:start;}
+    #stackBox{margin-bottom:8px;} .stk{gap:4px 12px;} .stk span.one{font-size:16px;}
   }
 
   @media (max-width:720px){
@@ -357,22 +367,29 @@
 
   <!-- ===== 設定 ===== -->
   <div class="pane" id="p_setup">
-    <div class="card">
-      <h2>⚙ ブラインドの設定</h2>
+    <div class="card" id="setCard">
+     <div id="setL">
+      <h2>⚙ 持ち点とブラインドの設定</h2>
+      <p class="hint">遊び方をえらぶと、最初の持ち点・チップの配り方・1レベルの長さがそろいます（チップ配分表と同じ数字）。ブラインドは 10 / 20 から（2〜4人だけ 20 / 40 から）。</p>
+      <div id="modeBtns"></div>
+      <div class="potBox" id="stackBox"></div>
       <div class="rowf" style="margin-bottom:10px">
         <b>1レベルの長さ</b>
         <button class="sm" data-iv="10" onclick="setIv(10)">10分（2〜4人）</button>
         <button class="sm" data-iv="15" onclick="setIv(15)">15分（5人以上・2卓）</button>
         <button class="sm" data-iv="20" onclick="setIv(20)">20分（ゆっくり）</button>
       </div>
-      <table class="pt" id="lvTable"></table>
-      <p class="hint" style="margin-top:8px">時間が来たら、ブラインドは「次のハンドから」上げます。「回収」＝そのチップはもう使わないので、大きいチップに両替して箱に戻します（端数は切り上げ）。</p>
       <div class="rowf" style="margin-top:6px">
         <label class="ck"><input type="checkbox" id="sndOn" onchange="S.snd=this.checked;save()">合図の音を鳴らす</label>
         <button class="ghost sm" onclick="beepTest()">音をためす</button>
         <span class="grow"></span>
         <button class="ghost sm" onclick="tReset()">タイマーを最初にもどす</button>
       </div>
+     </div>
+     <div id="setR">
+      <table class="pt" id="lvTable"></table>
+      <p class="hint" style="margin-top:8px">時間が来たら、ブラインドは「次のハンドから」上げます。「回収」＝そのチップはもう使わないので、大きいチップに両替して箱に戻します（端数は切り上げ）。</p>
+     </div>
     </div>
   </div>
 
@@ -399,7 +416,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&am
 function fmt(n){return Number(n||0).toLocaleString('ja-JP');}
 
 /* ブラインド表（チップ配分表.html と同じ） */
-var LEVELS=[
+var ALL_LEVELS=[
   {sb:10,bb:20,note:''},{sb:20,bb:40,note:''},{sb:30,bb:60,note:''},
   {sb:50,bb:100,note:'10 のチップを回収',unit:50},{sb:100,bb:200,note:'50 のチップを回収',unit:100},
   {sb:200,bb:400,note:''},{sb:300,bb:600,note:''},
@@ -411,6 +428,14 @@ var CHIPS=[
   {v:25,name:'緑',c:'#2e9e55'},{v:10,name:'青',c:'#2456c9'},{v:5,name:'赤',c:'#d23a3a'},{v:1,name:'グレー',c:'#8b9098'}
 ];
 var UNITS=[1,5,10,25,50,100,500,1000];
+/* 遊び方ごとの最初の持ち点・配り方・買い直し（boardgame/ポーカー/チップ配分表.html と同じ数字） */
+var MODES=[
+  {k:'1卓 2〜4人', pt:5000, iv:10, start:1, chips:{10:10,50:8,100:10,500:3,1000:2}, re:{1000:4,500:2}},
+  {k:'1卓 5〜7人', pt:3000, iv:15, chips:{10:10,50:8,100:10,500:3},        re:{1000:2,500:2}},
+  {k:'1卓 8〜10人',pt:2000, iv:15, chips:{10:5,50:7,100:6,500:2},          re:{1000:1,500:2}, low10:true},
+  {k:'2卓（基本）', pt:2000, iv:15, chips:{10:5,50:7,100:6,500:2},          re:{1000:1,500:2}, low10:true, two:true},
+  {k:'2卓（多め）', pt:3000, iv:15, chips:{10:5,50:7,100:6,500:2,1000:1},   re:{1000:2,500:2}, low10:true, two:true}
+];
 var SUITS=['♣','♦','♥','♠'], SUIT_RED=[0,1,1,0];
 var RANKS=[14,13,12,11,10,9,8,7,6,5,4,3,2];
 var RJ={14:'A',13:'K',12:'Q',11:'J',10:'10',9:'9',8:'8',7:'7',6:'6',5:'5',4:'4',3:'3',2:'2'};
@@ -424,6 +449,10 @@ var S={ tab:'judge', iv:15, running:false, startAt:0, elapsed:0, snd:true,
         rk:{code:'',host:'',pid:'',name:'',sentAt:0,sentTotal:null} };
 try{ var sv=JSON.parse(localStorage.getItem(LSK)||'null'); if(sv&&typeof sv==='object'){ for(var k in sv) S[k]=sv[k]; } }catch(e){}
 function save(){ try{ localStorage.setItem(LSK,JSON.stringify(S)); }catch(e){} }
+/* 遊び方によっては途中のレベルから始める（2〜4人は 20/40 から＝持ち点5,000点が深すぎるため。2026-12-20 本人決定）。
+   LEVELS は「いま使うブラインド表」。遊び方をえらんだときだけ変わる（えらんでいない人は今までどおり 10/20 から） */
+function startLv(){ var M=(S.mode!=null)&&MODES[S.mode]; return (M&&M.start)||0; }
+var LEVELS=ALL_LEVELS.slice(startLv());
 
 /* ============================================================
    タイマー
@@ -1044,7 +1073,37 @@ function rZero(){ $('rCur').value=0; $('rPrev').value=0; $('rMine').value=0; rCa
 /* ============================================================
    ⚙ 設定
    ============================================================ */
+function curMode(){ var m=S.mode; if(m==null||!MODES[m]) m=(S.iv===10?0:1); return m; }
+function setMode(i){
+  /* 途中で変えても、いまのブラインドの額と「レベルの中で進んだ割合」は保つ（表の頭より前なら表の頭へ） */
+  var e=elapsedNow(), lv=levelAt(e), frac=(e-lv*ivMs())/ivMs(), abs=lv+startLv();
+  S.mode=i; S.iv=MODES[i].iv; LEVELS=ALL_LEVELS.slice(startLv());
+  var nl=Math.max(0,Math.min(LEVELS.length-1,abs-startLv()));
+  if(abs<startLv()) frac=0;
+  if(e===0&&!S.running){ nl=0; frac=0; }   /* まだ始めていないときは、新しい表の最初から */
+  S.elapsed=nl*ivMs()+Math.min(0.999,Math.max(0,frac))*ivMs(); S.startAt=Date.now(); lastLv=nl; warned=-1;
+  if(S.unitAuto) autoUnit();
+  save(); tRender(); renderSetup();
+}
+function chipList(o){
+  return CHIPS.filter(function(c){return o[c.v];}).reverse().map(function(c){
+    return '<span class="one"><span class="chip" style="background:'+c.c+'">'+c.v+'</span>×'+o[c.v]+'枚</span>';
+  }).join('');
+}
+function renderStack(){
+  var mi=curMode(), M=MODES[mi], n=0; for(var v in M.chips) n+=M.chips[v];
+  $('modeBtns').innerHTML=MODES.map(function(m,i){ return '<button class="sm'+(i===mi?' gold':'')+'" onclick="setMode('+i+')">'+m.k+'</button>'; }).join('');
+  var h='<div class="t">最初の持ち点（1人ぶん）　<b>'+fmt(M.pt)+'</b> 点　<span style="color:var(--dim);font-size:14px;white-space:nowrap">チップ '+n+'枚</span></div>'
+    +'<div class="stk">'+chipList(M.chips)+'</div>'
+    +'<div class="d">最初のブラインド <b style="color:var(--gold)">'+fmt(LEVELS[0].sb)+' / '+fmt(LEVELS[0].bb)+'</b>（持ち点はビッグブラインド '+Math.round(M.pt/LEVELS[0].bb)+'個ぶん）</div>'
+    +'<div class="d">買い直し（'+fmt(M.pt)+'点）は大きいチップで：</div><div class="stk">'+chipList(M.re)+'</div>'
+    +'<div class="d">買い直しは「ブラインドが 50 / 100 になるまで」。'
+    +(M.low10?'10 が少なめなので、足りなくなったら 50 で両替。':'')
+    +(M.two?'<br>2卓とも同じ時計でブラインドを上げ、残りが合わせて6人になったら1卓にまとめます。':'')+'</div>';
+  $('stackBox').innerHTML=h;
+}
 function renderSetup(){
+  renderStack();
   document.querySelectorAll('[data-iv]').forEach(function(b){ b.classList.toggle('gold',+b.getAttribute('data-iv')===S.iv); });
   var lv=levelAt(elapsedNow());
   var h='<thead><tr><th>レベル</th><th>スモール</th><th>ビッグ</th><th>始めてから</th><th>チップの片付け</th></tr></thead><tbody>';
