@@ -138,6 +138,44 @@
   .foot{font-size:12.5px;color:var(--dim);text-align:center;line-height:1.7;margin-top:14px;}
   .foot a{color:var(--dim);}
 
+  /* ===== iPadなどの横向き：スクロールなしで1画面に収める ===== */
+  @media (min-width:900px) and (orientation:landscape){
+    #timer{padding:5px 12px;}
+    #timer .in{max-width:1400px;gap:0 14px;}
+    #tLv{font-size:13px;} #tLv b{font-size:16px;}
+    #tBlind{font-size:36px;} #tBlind small{font-size:13px;}
+    #tClock{font-size:50px;}
+    #tNext{font-size:12px;margin-top:0;}
+    #tBtns{max-width:none;flex-wrap:nowrap;}
+    #tBtns #bRun{min-width:112px;font-size:16px;padding:8px 12px;}
+    #tNote{font-size:13px;padding:3px 10px;margin-top:3px;}
+    .wrap{max-width:1400px;padding:4px 12px 8px;}
+    #tabs{margin:6px 0;} #tabs button{padding:8px 6px;font-size:15px;}
+    .card{padding:9px 12px;margin-bottom:8px;}
+    h2{font-size:16px;margin-bottom:5px;}
+    p.hint{font-size:12.5px;line-height:1.45;margin-bottom:5px;}
+    .foot{margin-top:2px;font-size:11.5px;line-height:1.4;} .foot br{display:none;}
+    .jCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:0 18px;align-items:start;}
+    .slot{width:46px;height:58px;font-size:16px;} .slotRow{margin-bottom:5px;}
+    #judgeRes{margin:0 0 6px;min-height:52px;}
+    #cardGrid{margin-top:0;gap:5px;} #cardGrid button{padding:12px 0;font-size:14px;}
+    #p_pot.on{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"in pots" "pay pots";grid-template-rows:auto 1fr;gap:0 10px;align-items:start;}
+    #potIn{grid-area:in;} #potPots{grid-area:pots;} #potPay{grid-area:pay;}
+    .potHint2{display:none;} #payout{display:flex;flex-wrap:wrap;gap:0 22px;} #payout>div:last-child{flex-basis:100%;}
+    table.pt th{padding:0 4px 3px;}
+    table.pt td{padding:2px 4px;} table.pt input,table.pt select{padding:6px 8px;}
+    .potBox{padding:6px 10px;margin-top:6px;} .potBox .w{font-size:16px;margin-top:2px;} #payout{font-size:18px;line-height:1.55;}
+    #chipRows{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;}
+    #chipTotal{font-size:34px;}
+    #p_raise.on{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 10px;align-items:start;}
+    .fld{margin-bottom:5px;} .fld input{padding:6px 10px;} .ans{line-height:1.6;}
+    #rkList.two{columns:2;column-gap:10px;} #rkList.two .rkRow{break-inside:avoid;}
+    .rkRow{padding:5px 10px;margin-bottom:5px;} .rkRow .no{font-size:26px;width:92px;} .rkRow .nm{font-size:23px;} .rkRow .pt{font-size:28px;}
+    .rkHead{margin-bottom:6px;} .rkQr{width:112px;height:112px;} .rkCode{font-size:34px;}
+    #cheat img{max-height:calc(100vh - 185px);width:auto;max-width:100%;}
+    #lvTable td{padding:1px 4px;font-size:15px;}
+  }
+
   @media (max-width:720px){
     #timer .in{grid-template-columns:1fr 1fr;}
     #tBlind{font-size:30px;} #tClock{font-size:44px;text-align:right;}
@@ -189,7 +227,8 @@
 
   <!-- ===== どっちが勝ち？ ===== -->
   <div class="pane" id="p_judge">
-    <div class="card">
+    <div class="card jCard">
+     <div class="jL">
       <h2>🏆 どっちが勝ち？</h2>
       <p class="hint">場の5枚と、勝負に残った人の手札2枚をえらぶと、勝ちと役が出ます。わくをタップ→下のカードをタップ。入れたカードをタップすると消せます。</p>
       <div class="rowf" style="margin-bottom:8px">
@@ -199,17 +238,20 @@
         <button class="ghost sm" onclick="jClear()">カードを全部消す</button>
       </div>
       <div id="jSlots"></div>
+     </div>
+     <div class="jR">
       <div id="judgeRes"></div>
       <div id="cardGrid"></div>
       <div class="rowf" style="margin-top:10px">
         <button class="gold" id="jToPot" onclick="jToPot()" disabled>この結果でポットを分ける →</button>
       </div>
+     </div>
     </div>
   </div>
 
   <!-- ===== ポットを分ける ===== -->
   <div class="pane" id="p_pot">
-    <div class="card">
+    <div class="card" id="potIn">
       <h2>💰 ポットを分ける（オールイン・引き分け）</h2>
       <p class="hint">このハンドで、1人ずつ「合計いくら出したか」を入れます（ブラインドもふくめた、最初から最後までの合計）。途中で降りた人も、出した分を入れて「降りた」に✓。席の順（時計まわり）に上から並べてください。</p>
       <div class="rowf" style="margin-bottom:8px">
@@ -219,9 +261,9 @@
         <button class="ghost sm" onclick="pClear()">金額と順位を消す</button>
       </div>
       <table class="pt"><thead><tr><th>名前</th><th>出した合計</th><th>降りた</th><th>強さの順位</th></tr></thead><tbody id="pRows"></tbody></table>
-      <p class="hint" style="margin-top:8px">順位＝役がいちばん強い人が「1位」。同じ強さ（引き分け）の人には同じ順位を付けます。「🏆どっちが勝ち？」の結果から自動で入れることもできます。</p>
+      <p class="hint potHint2" style="margin-top:8px">順位＝役がいちばん強い人が「1位」。同じ強さ（引き分け）の人には同じ順位を付けます。「🏆どっちが勝ち？」の結果から自動で入れることもできます。</p>
     </div>
-    <div class="card">
+    <div class="card" id="potPots">
       <h2>分け方</h2>
       <div class="rowf" style="margin-bottom:6px">
         <b>いちばん小さいチップ</b>
@@ -232,7 +274,7 @@
       <p class="hint">引き分けで割り切れないときは、いちばん小さいチップの単位で分け、あまりは「ディーラーボタンの左どなりからかぞえて、いちばん近い勝者」に渡します（一般的な大会のきまり）。</p>
       <div id="pPots"></div>
     </div>
-    <div class="card">
+    <div class="card" id="potPay">
       <h2>受け取る合計</h2>
       <div id="payout"></div>
     </div>
@@ -711,10 +753,10 @@ function rkCreate(){
 }
 function rkJoin(code){
   code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
-  if(code.length!==4){ RK.err='コードは4文字です'; rkRender(); return; }
+  if(code.length!==4){ RK.err='コードは4文字です'; rkRender(); rkSendRender(); return; }
   RK.err='';
   rkApi('/api/room/'+code+'/rank?pid='+rkPid()).then(function(r){
-    if(!r.ok){ RK.err=r.error||'その部屋は見つかりません'; rkRender(); return; }
+    if(!r.ok){ RK.err=r.error||'その部屋は見つかりません'; rkRender(); rkSendRender(); return; }
     if(S.rk.code!==code){ S.rk.host=''; S.rk.sentAt=0; S.rk.sentTotal=null; }
     S.rk.code=code; save(); RK.list=r.entries; RK.now=r.now; RK.isHost=!!r.isHost; rkRender(); rkSendRender();
   });
@@ -758,6 +800,7 @@ function rkList(){
   if(!RK.list){ el.innerHTML='<p class="hint">読みこみ中…</p>'; return; }
   if(!RK.list.length){ el.innerHTML='<p class="hint">まだだれも送っていません。各自のスマホで「🧮 チップを数える」から送ってください。</p>'; return; }
   var sum=RK.list.reduce(function(a,e){return a+e.total;},0);
+  el.className=RK.list.length>5?'two':'';
   el.innerHTML=RK.list.map(function(e){
     return '<div class="rkRow'+(e.rank===1?' top':'')+(e.you?' you':'')+'"><div class="no">'+(e.rank===1?'👑':'')+e.rank+'位</div>'
       +'<div class="nm">'+esc(e.name)+(e.you?'（自分）':'')+'<small>'+rkAgo(e.at)+'</small></div><div class="pt">'+fmt(e.total)+'</div>'
@@ -785,7 +828,14 @@ function rkRender(){
 /* 「チップを数える」の下に出す、送るための箱 */
 function rkSendRender(){
   var el=$('rkSend'); if(!el) return;
-  if(!S.rk.code){ el.innerHTML='<p class="hint" style="margin:0">みんなの順位を出したいときは「📊 順位」で部屋に入ると、ここから合計を送れます。</p>'; return; }
+  if(!S.rk.code){
+    var kc=$('rkIn2')?$('rkIn2').value:'';
+    el.innerHTML='<h2>📊 みんなの順位に送る</h2>'
+      +'<div class="rowf"><b>部屋のコード</b><input id="rkIn2" maxlength="4" placeholder="4文字" style="width:110px;text-transform:uppercase" autocapitalize="characters" value="'+esc(kc)+'"><button class="sm" onclick="rkJoin($(\'rkIn2\').value)">入る</button></div>'
+      +'<p class="hint" style="margin:8px 0 0">真ん中の端末の「📊 順位」に出ている4文字です。QRを読んで開いたときは、自動で入ります。入ると、ここから合計を送れます。</p>'
+      +(RK.err?'<p class="warnTxt">'+esc(RK.err)+'</p>':'');
+    return;
+  }
   var total=chipSum(S.chips), keep=$('rkName')?$('rkName').value:S.rk.name;
   var changed=S.rk.sentTotal!==null&&S.rk.sentTotal!==total;
   el.innerHTML='<h2>📊 順位に送る（部屋 '+esc(S.rk.code)+'）</h2>'
